@@ -169,6 +169,26 @@ test("bulk answers neither earn trust nor count against it, but still count for 
   assert.equal(trips(vetoes, kindKey("rule-merge")), true);
 });
 
+test("a record most of which was dismissed at one click isn't earned, however many were kept one by one", () => {
+  // Twenty kept on their own cards, and a hundred and sixty from the same source cleared away since.
+  const swept = [...record(20, 20, { from: "crew" }), ...record(160, 0, { from: "crew", bulk: true })];
+  assert.deepEqual(keepTrust(swept, "crew", "note-keep"), { rate: 1, n: 20, earned: false });
+  assert.deepEqual(levelOf({ kind: "note-keep", from: "crew" }, ctx({ decisions: swept })), { level: 3, why: "more from here was dismissed at one click than you kept one by one" });
+  // The source's other record, and another source, are as they were.
+  assert.equal(keepTrust([...swept, ...record(20, 20, { from: "crew", kind: "note-fold" })], "crew", "note-fold").earned, true);
+  assert.equal(keepTrust([...swept, ...record(20, 20, { from: "review" })], "review", "note-keep").earned, true);
+  // As many dismissed as kept still earns it; one more doesn't.
+  assert.equal(keepTrust([...record(20, 18, { from: "crew" }), ...record(18, 0, { from: "crew", bulk: true })], "crew", "note-keep").earned, true);
+  assert.equal(keepTrust([...record(20, 18, { from: "crew" }), ...record(19, 0, { from: "crew", bulk: true })], "crew", "note-keep").earned, false);
+  // What was swept away before the twenty the rate is over is behind it.
+  assert.equal(keepTrust([...record(160, 0, { from: "crew", bulk: true }), ...record(20, 20, { from: "crew" })], "crew", "note-keep").earned, true);
+  // "Keep all" is no help: only what was approved one by one stands against what was swept.
+  assert.equal(keepTrust([...swept, ...record(200, 200, { from: "crew", bulk: true })], "crew", "note-keep").earned, false);
+  // The same for a kind of change that moves down a level when it's earned.
+  const merges = [...record(20, 20, { kind: "rule-merge" }), ...record(21, 0, { kind: "rule-merge", bulk: true })];
+  assert.deepEqual(levelOf({ kind: "rule-merge", lossless: true }, ctx({ decisions: merges })), { level: 2, why: "more changes like it were dismissed at one click than you approved one by one" });
+});
+
 test("a rule drawn only from PR studies or debriefs always asks; mixed evidence goes as before", () => {
   const strong = { pieces: 6, days: 4, strong: true };
   const earned = record(20, 20, { kind: "rule-add" });
