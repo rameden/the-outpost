@@ -64,6 +64,7 @@ export type ComposerHandle = {
   insert: (text: string) => void;                // a note's text, added after what's already written
   attachFiles: (files: File[]) => void;          // a note, attached as a file
   attachUploaded: (file: Uploaded) => void;      // a file the camp has already saved with the uploads (a browser screenshot)
+  attachSlack: (ref: SlackRef) => void;          // a linked Slack thread's new replies, brought in (SlackLinks.tsx)
   focus: () => void;
 };
 
@@ -428,6 +429,12 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     if (pendingNow.current.some(sameSlack(ref))) return;
     add({ kind: "slack", name: ref.name ? `#${ref.name}` : "Slack thread", status: "ready", slack: ref });
   }
+  // Linked, not read: to the conversation you're in at once, or by the first message of one not started yet.
+  function linkSlack(ref: SlackRef) {
+    if (!follows) return attachSlack(ref);
+    setError("");
+    api("/api/slack/link", { replyTo: follows, ...ref }).catch((e) => setError(errorText(e)));
+  }
   // A Slack message's link, pasted by itself: a chip in its place, once Slack has said which channel
   // it's in and how many replies it has. One that can't be read (Slack not connected or signed in
   // to, a project that takes nothing of Slack's, a channel you can't see, an answer that isn't laid
@@ -767,7 +774,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     // A connector's resources, read when the message goes (below), each into a file with its uploads.
     const resources = ready.flatMap((a) => (a.resource ? [{ ...a.resource, name: a.name }] : []));
     // Slack threads, read then too.
-    const slacks = ready.flatMap((a) => (a.slack ? [{ ref: a.slack, name: a.name }] : []));
+    const slacks = ready.flatMap((a) => (a.slack && !a.slack.link ? [{ ref: a.slack, name: a.name }] : []));
+    const links = ready.flatMap((a) => (a.slack?.link ? [a.slack] : [])); // linked by the send, and read by nobody
     if (!message && !attachments.length && !resources.length && !slacks.length) return null;
     setError("");
     // /new, /focus, /good…: for the page itself, not the crew.
@@ -861,7 +869,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           attachments.push({ kind: "file", name: got.name, path: got.path, url: undefined });
         } catch (e) { return notSent(errorText(e)); }
       }
-      const r = await api<SendResult & { steered?: boolean }>("/api/send", given !== undefined ? { text: message, attachments, ...(context?.replyTo ? { replyTo: context.replyTo } : { workspaces: chosenWorkspaces(atStart), project: context?.project }) } : { text: message, attachments, ...(chainTo ? { after: chainTo } : {}),
+      const r = await api<SendResult & { steered?: boolean }>("/api/send", given !== undefined ? { text: message, attachments, ...(context?.replyTo ? { replyTo: context.replyTo } : { workspaces: chosenWorkspaces(atStart), project: context?.project }) } : { text: message, attachments, ...(chainTo ? { after: chainTo } : {}), ...(links.length ? { slack: links } : {}),
         ...(typed ? { goal: typed.maxRounds ? { maxRounds: typed.maxRounds } : true } : {}),
         ...(panel ? { panel: panel.seats } : {}),
         ...(model !== undefined ? { model } : {}),
@@ -908,6 +916,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     insert: insertText,
     attachFiles: (files) => { void addFiles(files); focus(); },
     attachUploaded: (file) => { setError(""); add({ kind: "file", name: file.name, path: file.path, status: "ready", image: file.image }); focus(); },
+    attachSlack: (ref) => { attachSlack(ref); focus(); },
     focus,
   }));
 
@@ -968,7 +977,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           onUrl={(url) => { addUrl(url); closeMenu(); focus(); }}
           onNote={(note) => { void addFiles([noteFile(note)]); closeMenu(); focus(); }}
           resources={resourcesHere} onResource={(r) => { attachResource(r); closeMenu(); focus(); }}
-          slack={slackNow} onSlack={(ref) => { attachSlack(ref); focus(); }} />
+          slack={slackNow} onSlack={(ref) => { attachSlack(ref); focus(); }} onSlackLink={(ref) => { linkSlack(ref); focus(); }} />
       )}
       {/* The box, and one row under the text: the + menu, where and how the request goes (the project, the
           folders, the model, Start after…), the meter, then Send. While a run works Send is a red Stop, and its

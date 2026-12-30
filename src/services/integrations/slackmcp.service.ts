@@ -28,6 +28,11 @@
 // page asks. When Slack says to wait (HTTP 429), nothing more is asked until the wait is over.
 // Lists of channels and people's profiles are kept in memory for five minutes; messages, threads
 // and searches are read afresh. Nothing is kept on disk.
+//
+// A row carries no address: Slack's answers name a channel by its id, never by the workspace it's
+// in. So the workspace's address is learned once (from a link you pasted that Slack then read, or a
+// permalink in a search's answer) and kept in memory while the outpost is up: slackPermalink
+// writes a message's address from it, and without one there is none to give.
 
 import { isSlackChannel, parseSlackLink } from "../../shared/slacklinks.js";
 import { ComeBackLater, connectorTrouble, readFrom, slackServer, statusOf, type ReadAnswer } from "./mcp.service.js";
@@ -272,6 +277,18 @@ export function parseProfile(body: string): { rows: SlackPerson[] } | null {
   return { rows: [filled({ id, name, username: fields.get("Username"), title: fields.get("Title") })] };
 }
 
+// ---------- The workspace's address ----------
+let workspace: string | undefined;
+// From a message's link: its host, unless it's the app's own (app.slack.com names no workspace).
+export function learnWorkspace(link: string | undefined) {
+  const at = link ? parseSlackLink(link) : null;
+  if (at && at.host !== "app.slack.com") workspace = at.host;
+}
+// A message's address in the workspace that was learned, a reply's with its thread; none before then.
+export const slackPermalink = (channel: string, ts: string, threadTs?: string): string | undefined =>
+  workspace ? `https://${workspace}/archives/${channel}/p${ts.replace(".", "")}${threadTs && threadTs !== ts ? `?thread_ts=${threadTs}&cid=${channel}` : ""}` : undefined;
+export const forgetWorkspace = () => { workspace = undefined; }; // for tests
+
 // ---------- Asking ----------
 const NOT_CONNECTED: NotNow = { not: "connected", say: "Slack isn't connected. Add Slack's MCP server (https://mcp.slack.com/mcp, with \"auth\": \"oauth\") to camp/mcp.json, then sign in on its card in Settings → Connectors." };
 const SIGN_IN: NotNow = { not: "signedIn", say: "Slack needs signing in to: press Sign in on its card in Settings → Connectors." };
@@ -356,8 +373,11 @@ export const channelMessages = async (channel: string, o: { cursor?: string } & 
   noted(await ask("slack_read_channel", { channel_id: channel, limit: 30, response_format: "detailed", cursor: o.cursor }, o, parseChannel));
 
 // A thread: the message it hangs from (ts), then its newest replies, oldest first. `next` has the older ones.
-export const thread = async (channel: string, ts: string, o: { cursor?: string } & Opts = {}) =>
-  noted(await ask("slack_read_thread", { channel_id: channel, message_ts: ts, limit: 100, response_format: "detailed", cursor: o.cursor }, o, parseThread));
+// oldest: only the replies after that ts (not the one at it), read the other way: the message it
+// hangs from still comes first, then the earliest of those replies, and `next` has the later ones.
+// `replies` is the thread's total either way (seen 12/29/2026: THREAD_SINCE in the fixtures).
+export const thread = async (channel: string, ts: string, o: { cursor?: string; oldest?: string } & Opts = {}) =>
+  noted(await ask("slack_read_thread", { channel_id: channel, message_ts: ts, limit: 100, response_format: "detailed", cursor: o.cursor, oldest: o.oldest }, o, parseThread));
 
 // Messages by their words, in public and private channels (public alone, when that's all the
 // sign-in was granted). channel: only in that one.
@@ -367,10 +387,12 @@ export async function search(words: string, o: { channel?: string; cursor?: stri
   if (!keywords.length && !filters.length) return { rows: [] };
   const server = slackServer();
   const all = !!server && !!(await statusOf(server))?.tools.some((t) => t.name === "slack_search_public_and_private");
-  return noted(await ask(all ? "slack_search_public_and_private" : "slack_search_public", {
+  const got = noted(await ask(all ? "slack_search_public_and_private" : "slack_search_public", {
     keywords, filters: filters.join(" "), natural_language_query: "", content_types: "messages", include_context: false, limit: 20, response_format: "detailed",
     cursor: o.cursor, ...(all ? { channel_types: CHANNEL_TYPES } : {}),
   }, o, parseSearch));
+  if ("rows" in got) learnWorkspace(got.rows.find((h) => h.permalink)?.permalink);
+  return got;
 }
 
 // One person's profile; with no id, yours.

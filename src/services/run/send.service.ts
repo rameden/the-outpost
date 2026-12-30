@@ -17,6 +17,7 @@ import { keptMessages } from "../../stores/runstore.store.js";
 import { pickUpFrom, stoppedByYou } from "../../stores/runchain.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "../../config/review.js";
 import { buildRequest, type Attachment } from "./attachments.service.js";
+import { linkSent } from "../integrations/slackthreads.service.js";
 import { advanceTicket, getTicket, OUTPOST_KEY } from "../projects/tickets.service.js";
 import { loadLinks } from "../projects/links.service.js";
 import { fileConversation, projectOf, GENERAL } from "../projects/conversations.service.js";
@@ -46,7 +47,7 @@ export const SENT = {
   planSelection: sent, policy: sent, providerPolicy: sent, provider: sent, registrationRef: sent,
   text: textOf, attachments: sent, resume: optionalText, start: optionalText, next: optionalText, replyTo: optionalText,
   aside: isTrue, brief: sent, chat: sent, project: sent, jira: optionalText, linear: optionalText, ticket: optionalText,
-  after: optionalText, workspaces: sent, use: strings, without: strings, model: sent, review: sent, goal: sent, panel: readSeats,
+  after: optionalText, workspaces: sent, use: strings, without: strings, model: sent, review: sent, goal: sent, panel: readSeats, slack: sent,
 };
 export type Sent = Body<typeof SENT>;
 
@@ -303,6 +304,9 @@ async function send(body: Sent, auto?: number, panelBrief?: string): Promise<Ans
   const position = queuedWork().indexOf(w) + 1; // 0: it started right away
   const conversation = replyTo && thread ? thread.thread : w.id; // a new conversation is named after its first run
   if (isNew) fileConversation(conversation, project.id);
+  // A Slack thread the message carries is linked to the conversation, as read that far; so is one
+  // sent with it to be linked alone ({ slack: [...] }: slackthreads.service.ts).
+  linkSent(conversation, attachments, body.slack);
   // On record (signals.store.ts): this message follows a run that has ended, so it says something
   // about that run: how soon you wrote back, whether to correct it, whether to ask again. The
   // run it's about is the one the conversation is with (someone who stepped in for a turn

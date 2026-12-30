@@ -1,6 +1,8 @@
 // The + menu's Slack panel: your channels (public and private; no direct messages), a channel's
 // latest messages, a thread, and a search of messages. Attach takes a thread, or one message, into
-// the message you're writing: it's read when the message is sent (Composer.tsx).
+// the message you're writing: it's read when the message is sent (Composer.tsx). Link ties a thread
+// to the conversation without reading it to anyone: it shows in the conversation's heading
+// (SlackLinks.tsx), which opens it with SlackThread, the thread's view here.
 //
 // Every list is one call when you open it and one more each time you ask for the next page:
 // Slack counts these against its limits, so nothing here polls or reads ahead, and the message
@@ -89,7 +91,29 @@ function about(c: SlackChannel): ReactNode {
 }
 const namesIn = (rows: SlackMessage[]): SlackNames => { const known = new Map(rows.map((m) => [m.user.id, m.user.name])); return (id) => known.get(id); };
 
-export function SlackPicker({ state, onPick, onConnect }: { state: SlackState | null; onPick: (ref: SlackRef) => void; onConnect: () => void }) {
+// A thread, read afresh: the message it hangs from, then its replies, the older ones a page at a
+// time. head: what goes over it, told how many replies it has and the message it hangs from.
+export function SlackThread({ channel, ts, on = true, head, onConnect }: { channel: Named; ts: string; on?: boolean; head?: (total: number | undefined, first: SlackMessage | undefined) => ReactNode; onConnect: () => void }) {
+  const thread = useSlackList<ThreadPage, SlackMessage>(on ? `thread ${channel.id} ${ts}` : null, (cursor) => slackThread(channel.id, ts, cursor), (p) => p.rows,
+    // Older replies: under the message the thread hangs from, over the ones already there.
+    (had, more) => (had.length ? [had[0], ...more.filter((m) => !had.some((h) => h.ts === m.ts)), ...had.slice(1)] : more));
+  const first = thread.rows[0];
+  return (
+    <>
+      {head?.(thread.first?.replies, first)}
+      <ul className="slack-rows" aria-label="Thread">
+        {first && <Row m={first} names={namesIn(thread.rows)} />}
+        {!thread.loading && !thread.trouble && thread.next && <li className="slack-more"><Button variant="quiet" small onClick={thread.more}>Older replies</Button></li>}
+        {thread.rows.slice(1).map((m) => <Row key={m.ts} m={m} names={namesIn(thread.rows)} />)}
+      </ul>
+      <ListEnds list={{ ...thread, next: undefined }} asking="Asking Slack…" older="" empty="Slack sent nothing for this thread." onConnect={onConnect} />
+    </>
+  );
+}
+
+const LINK = "Link to this conversation: it shows in the conversation's heading, and nothing of it is read to anyone";
+// onLink: a thread tied to the conversation without being read (none: the panel only attaches).
+export function SlackPicker({ state, onPick, onLink, onConnect }: { state: SlackState | null; onPick: (ref: SlackRef) => void; onLink?: (ref: SlackRef) => void; onConnect: () => void }) {
   const [view, setView] = useState<View>({ at: "channels" });
   const [query, setQuery] = useState("");
   const [prefix, setPrefix] = useState("");       // the channel names asked for, once typing pauses
@@ -110,9 +134,6 @@ export function SlackPicker({ state, onPick, onConnect }: { state: SlackState | 
   const shownChannels = prefix ? [...channels.rows, ...all.current.filter((c) => c.name.toLowerCase().includes(prefix) && !channels.rows.some((r) => r.id === c.id))] : channels.rows;
   const messages = useSlackList<ChannelPage, SlackMessage>(on && inChannel && !searched ? `channel ${inChannel.id}` : null, (cursor) => slackChannel(inChannel!.id, cursor), (p) => p.rows);
   const hits = useSlackList<{ rows: SlackHit[] }, SlackHit>(on && searched && view.at !== "thread" ? `search ${inChannel?.id ?? ""} ${searched}` : null, (cursor) => slackSearch(searched, { channel: inChannel?.id, cursor }), (p) => p.rows);
-  const thread = useSlackList<ThreadPage, SlackMessage>(on && view.at === "thread" ? `thread ${view.channel.id} ${view.ts}` : null, (cursor) => slackThread((view as { channel: Named }).channel.id, (view as { ts: string }).ts, cursor), (p) => p.rows,
-    // Older replies: under the message the thread hangs from, over the ones already there.
-    (had, more) => (had.length ? [had[0], ...more.filter((m) => !had.some((h) => h.ts === m.ts)), ...had.slice(1)] : more));
 
   if (!state) return <Skeleton label="Asking about Slack…" className="menu-skeleton"><Bone w="85%" /><Bone w="70%" /></Skeleton>;
   if (state.state !== "connected") {
@@ -138,7 +159,12 @@ export function SlackPicker({ state, onPick, onConnect }: { state: SlackState | 
       {act}
     </div>
   );
-  const attach = (channel: Named, m: SlackMessage, permalink?: string, threadTs?: string) => onPick({ channel: channel.id, ts: threadTs ?? m.ts, name: channel.name, ...(permalink ? { permalink } : {}), ...(m.replies !== undefined ? { replies: m.replies } : {}) });
+  const refOf = (channel: Named, m: SlackMessage, permalink?: string, threadTs?: string): SlackRef => ({ channel: channel.id, ts: threadTs ?? m.ts, name: channel.name, ...(permalink ? { permalink } : {}), ...(m.replies !== undefined ? { replies: m.replies } : {}) });
+  const attach = (channel: Named, m: SlackMessage, permalink?: string, threadTs?: string) => onPick(refOf(channel, m, permalink, threadTs));
+  // Linked: the thread, with the words of the message it hangs from when this is that message (they title it).
+  const linkTo = (channel: Named, m: SlackMessage, permalink?: string, threadTs?: string) => onLink && (
+    <Button variant="quiet" small title={LINK} onClick={() => onLink({ ...refOf(channel, m, permalink, threadTs), link: true, ...(threadTs && threadTs !== m.ts ? {} : { text: m.text }) })}>Link</Button>
+  );
   const hitRows = (
     <>
       <ul className="slack-rows" aria-label="Messages found">
@@ -147,6 +173,7 @@ export function SlackPicker({ state, onPick, onConnect }: { state: SlackState | 
           return (
             <Row key={`${h.channel.id} ${h.ts}`} m={h} names={namesIn(hits.rows)} where={inChannel ? undefined : `#${h.channel.name}`} clamp>
               {(h.threadTs || !!h.replies) && <Button variant="quiet" small onClick={() => go({ at: "thread", channel: h.channel, ts: at, back: view })}>{h.replies ? replyCount(h.replies) : "Open thread"}</Button>}
+              {linkTo(h.channel, h, h.permalink, h.threadTs)}
               <Button small title="Attach to your message: read when it's sent" onClick={() => attach(h.channel, h, h.permalink, h.threadTs)}>{h.threadTs || h.replies ? "Attach thread" : "Attach"}</Button>
             </Row>
           );
@@ -157,18 +184,11 @@ export function SlackPicker({ state, onPick, onConnect }: { state: SlackState | 
   );
 
   if (view.at === "thread") {
-    const total = thread.first?.replies ?? 0, first = thread.rows[0];
     return (
-      <>
-        {head(view.back, <>Thread in #{view.channel.name}{thread.first ? <small> · {replyCount(total)}</small> : null}</>,
-          <Button variant="primary" small title="Attach to your message: read when it's sent" onClick={() => onPick({ channel: view.channel.id, ts: view.ts, name: view.channel.name, replies: first?.replies ?? total })}>Attach thread</Button>)}
-        <ul className="slack-rows" aria-label="Thread">
-          {first && <Row m={first} names={namesIn(thread.rows)} />}
-          {!thread.loading && !thread.trouble && thread.next && <li className="slack-more"><Button variant="quiet" small onClick={thread.more}>Older replies</Button></li>}
-          {thread.rows.slice(1).map((m) => <Row key={m.ts} m={m} names={namesIn(thread.rows)} />)}
-        </ul>
-        <ListEnds list={{ ...thread, next: undefined }} asking="Asking Slack…" older="" empty="Slack sent nothing for this thread." onConnect={onConnect} />
-      </>
+      <SlackThread channel={view.channel} ts={view.ts} on={on} onConnect={onConnect} head={(total, first) => head(view.back, <>Thread in #{view.channel.name}{total !== undefined ? <small> · {replyCount(total)}</small> : null}</>, <>
+        {onLink && <Button variant="quiet" small title={LINK} onClick={() => onLink({ channel: view.channel.id, ts: view.ts, name: view.channel.name, link: true, ...(first ? { text: first.text } : {}) })}>Link to this conversation</Button>}
+        <Button variant="primary" small title="Attach to your message: read when it's sent" onClick={() => onPick({ channel: view.channel.id, ts: view.ts, name: view.channel.name, replies: first?.replies ?? total ?? 0 })}>Attach thread</Button>
+      </>)} />
     );
   }
   if (view.at === "channel") {
@@ -183,6 +203,7 @@ export function SlackPicker({ state, onPick, onConnect }: { state: SlackState | 
                 <Row key={m.ts} m={m} names={namesIn(messages.rows)} clamp>
                   {!!m.replies && <Button variant="quiet" small onClick={() => go({ at: "thread", channel: view.channel, ts: m.ts, back: view })}>{replyCount(m.replies)}</Button>}
                   {/* (In a channel a message with no count has no thread under it: the chip can say so.) */}
+                  {linkTo(view.channel, m)}
                   <Button small title="Attach to your message: read when it's sent" onClick={() => attach(view.channel, { ...m, replies: m.replies ?? 0 })}>{m.replies ? "Attach thread" : "Attach"}</Button>
                 </Row>
               ))}

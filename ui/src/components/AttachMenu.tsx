@@ -23,7 +23,7 @@ export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "s
 type Fly = Exclude<MenuView, "main">;
 
 // anchor: what it opens over: the + button, or (alone) the folders label pressed.
-export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onLinear, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote, resources = [], onResource, slack, onSlack }: {
+export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onLinear, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote, resources = [], onResource, slack, onSlack, onSlackLink }: {
   S: CampState | null;
   view: MenuView;
   setView: (v: MenuView) => void;
@@ -53,6 +53,7 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
   onResource?: (r: ContextResource) => void;      // one picked: read when the message is sent
   slack?: SlackState | null;                      // whether Slack can be read (its MCP server): no row without a server
   onSlack?: (ref: SlackRef) => void;              // a Slack thread or message picked: read when the message is sent
+  onSlackLink?: (ref: SlackRef) => void;          // a Slack thread linked to the conversation, and not read
 }) {
   // The folders left out right now: chosen for the next request, or (a follow-up) by the conversation.
   const leftOutNow = [...repos.map((r) => r.link), ...workPlain].filter((l) => (workLocked ? outOnReply(work, workWithout, l) : work[l] === "none"));
@@ -213,7 +214,7 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
             <div className="fly-head">Attach a Slack thread <small>read when the message is sent</small></div>
             <ZoneBoundary name="The Slack panel">
               <Suspense fallback={<Skeleton label="Opening…" className="menu-skeleton"><Bone w="85%" /><Bone w="70%" /></Skeleton>}>
-                <SlackPicker state={slack ?? null} onPick={(ref) => { onSlack(ref); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
+                <SlackPicker state={slack ?? null} onPick={(ref) => { onSlack(ref); onClose(); }} onLink={onSlackLink && ((ref) => { onSlackLink(ref); onClose(); })} onConnect={() => { onConnectJira?.(); onClose(); }} />
               </Suspense>
             </ZoneBoundary>
         </>, "fly-wide fly-slack")}

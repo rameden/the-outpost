@@ -3,7 +3,7 @@
 // feed itself has forgotten it.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -443,4 +443,38 @@ test("a part says whether any run of the conversation had a repository to work i
   ev("tools0", { type: "tool", who: "Scout", emoji: "", depth: 1, tool: "pull_request", input: "{}" });
   assert.equal(said("tools"), true, "the same run, once it has read a pull request");
   assert.equal(said("plain"), false, "and what's kept for another conversation still stands");
+});
+
+test("a conversation's linked Slack threads: one per thread, filled in and read further by linking again, gone when unlinked or the conversation is removed", () => {
+  turn("slack-a", "slack-a", "Look at the tide tables thread", "Looked.");
+  const at = { channel: "C01HARB0UR", ts: "1773504415.791319" };
+  assert.deepEqual(c.slackLinks("slack-a"), { threads: [], looked: false });
+  const first = c.linkSlack("slack-a", at, new Date("2026-03-14T12:00:00Z"))!;
+  assert.deepEqual(first, { ...at, linked: "2026-03-14T12:00:00.000Z" });
+  // Again: still one, with what's now known, when it was first linked, and readTo only ever later.
+  c.linkSlack("slack-a", { ...at, name: "harbour", title: "Do we still print the tide tables?", readTo: "1773509646.833009" });
+  c.linkSlack("slack-a", { ...at, permalink: "https://quay.slack.com/archives/C01HARB0UR/p1773504415791319", readTo: "1773509116.845699", title: "Another title" });
+  assert.deepEqual(c.slackLinks("slack-a").threads, [{ ...at, name: "harbour", permalink: "https://quay.slack.com/archives/C01HARB0UR/p1773504415791319", title: "Do we still print the tide tables?", readTo: "1773509646.833009", linked: "2026-03-14T12:00:00.000Z" }]);
+  c.linkSlack("slack-a", { channel: "C02LAMPR00M", ts: "1773326713.283929", gateway: true });
+  const listed = c.history().conversations.find((x) => x.id === "slack-a")!.slack!;
+  assert.deepEqual(listed.map((l) => [l.channel, l.gateway]), [["C01HARB0UR", undefined], ["C02LAMPR00M", true]]);
+  // No more than it may hold.
+  for (let i = 0; i < c.MAX_SLACK_LINKS; i++) c.linkSlack("slack-a", { channel: "C03OLDP1ER", ts: `17735000${String(i).padStart(2, "0")}.000100` });
+  assert.equal(c.slackLinks("slack-a").threads.length, c.MAX_SLACK_LINKS);
+  assert.equal(c.linkSlack("slack-a", { channel: "C03OLDP1ER", ts: "1773509999.000100" }), undefined);
+  assert.ok(c.linkSlack("slack-a", { ...at, readTo: "1773516062.237219" }), "one already linked can still be read further");
+  // Unlinked: gone, and the list stays as looked at. Unlinking what isn't there changes nothing.
+  assert.equal(c.unlinkSlack("slack-a", at.channel, at.ts), true);
+  assert.equal(c.unlinkSlack("slack-a", at.channel, at.ts), false);
+  assert.ok(!c.slackLinks("slack-a").threads.some((l) => l.ts === at.ts));
+  // A list written by hand: only what reads as a link counts.
+  turn("slack-b", "slack-b", "Another", "Done.");
+  c.slackLooked("slack-b");
+  assert.deepEqual(c.slackLinks("slack-b"), { threads: [], looked: true });
+  assert.equal(c.history().conversations.find((x) => x.id === "slack-b")!.slack, undefined);
+  // Taken off the list (archived): its links go with it, and nothing links to it afterwards.
+  c.removeConversation("slack-a");
+  assert.deepEqual(c.slackLinks("slack-a"), { threads: [], looked: false });
+  assert.equal(c.linkSlack("slack-a", at), undefined);
+  assert.ok(!readFileSync(c.CONVERSATIONS_PATH, "utf8").includes("C01HARB0UR"), "nothing of it is left in the file");
 });
