@@ -232,6 +232,15 @@ test("stops as kept: unknown edits dropped, a listed file with nothing left over
   assert.deepEqual(settled(read({ ...good(), notInStop: [{ file: "package-lock.json", note: "One package moved up." }] }), f).notInStop, [{ file: "package-lock.json", note: "One package moved up." }]);
 });
 
+test("a file held for its name: the model is told it wasn't read, and the note kept for it is never the model's", () => {
+  const f = change();
+  f.pieces.push(piece(".env", ".env", "file", [], { added: 2, removed: 1, held: "secret" }));
+  assert.match(tell(f, commits).text, /### \.env\n\nfile · changed · line 1 · \+2 −1\n\(not read: it has a secret's name/);
+  const ours = { file: ".env", note: "Named like a secret: counted, not read." };
+  assert.deepEqual(settled(read(good(), f), f).notInStop.filter((n) => n.file === ".env"), [ours]);
+  assert.deepEqual(settled(read({ ...good(), notInStop: [{ file: ".env", note: "Sets the token to abc." }] }, f), f).notInStop.filter((n) => n.file === ".env"), [ours]);
+});
+
 // ---------- The turn ----------
 
 const usage = { input: 9000, output: 700, cacheRead: 0, cacheWrite: 0 };

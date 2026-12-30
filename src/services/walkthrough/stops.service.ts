@@ -118,7 +118,7 @@ export function tell(facts: Facts, commits: Commit[]): Told {
   for (const p of facts.pieces) {
     if (p.file !== file) { file = p.file; out.push(`### ${file}`); }
     const lines = [pieceLine(p)];
-    if (!p.edits.length) lines.push("(not read: no edits to place. It needs no stop.)");
+    if (!p.edits.length) lines.push(p.held ? "(not read: it has a secret's name. It needs no stop.)" : "(not read: no edits to place. It needs no stop.)");
     for (const e of p.edits) {
       const shown = shownLines(e);
       lines.push(`[${handleOf.get(e.id)}] line ${e.line || e.was}`, ...cut(shown.removed, "-", EDIT_LINES), ...cut(shown.added, "+", EDIT_LINES));
@@ -250,10 +250,13 @@ export function settled(stops: Stops, facts: Facts): Stops {
   const owned = new Set(stops.stops.flatMap((s) => s.edits));
   const leftover = new Set([...edits].filter(([id]) => !owned.has(id)).map(([, e]) => e.piece.file));
   const unread = facts.pieces.filter((p) => !p.edits.length);
+  // (A held file's note is never the model's: it wasn't shown the file, so what it says of it is a guess.)
+  const held = new Set(unread.filter((p) => p.held).map((p) => p.file));
   const notes = new Map(stops.notInStop.map((n) => [n.file, n.note]));
-  const notInStop: NotInStop[] = stops.notInStop.filter((n) => leftover.has(n.file) || unread.some((p) => p.file === n.file));
+  const notInStop: NotInStop[] = stops.notInStop.filter((n) => !held.has(n.file) && (leftover.has(n.file) || unread.some((p) => p.file === n.file)));
   for (const p of unread) {
-    if (!notes.has(p.file)) notInStop.push({ file: p.file, note: p.kind === "generated" ? "Written by a program: counted, not read." : "Not text: counted, not read." });
+    if (held.has(p.file)) notInStop.push({ file: p.file, note: "Named like a secret: counted, not read." });
+    else if (!notes.has(p.file)) notInStop.push({ file: p.file, note: p.kind === "generated" ? "Written by a program: counted, not read." : "Not text: counted, not read." });
   }
   return { title: stops.title, stops: stops.stops.map((s) => ({ ...s, edits: s.edits.filter((id) => edits.has(id)) })), notInStop };
 }

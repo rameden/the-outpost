@@ -35,7 +35,8 @@ export type Piece = {
   endLine: number;
   added: number;
   removed: number;
-  edits: Edit[];     // empty for a generated file and for one that isn't text
+  edits: Edit[];     // empty for a generated file, for one that isn't text and for one that's held
+  held?: "secret";   // a file with a secret's name (.env, a key): counted, and its lines never read
 };
 
 /** How a use was found: the folder's language server said so, or the file's imports were followed. */
