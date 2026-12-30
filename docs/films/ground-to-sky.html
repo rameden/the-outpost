@@ -83,8 +83,8 @@ const W = 1280, H = 720, PI = Math.PI, TAU = PI * 2, DUR = 76.2;
 // With ?embed in its address (the landing page, docs/landing.html, frames it so) the film fills its window, has no controls,
 // captions or title of its own, and plays only to the time the page sends it: see the end of this script.
 // With ?embed=reel (the Tour frames it so, once Play is pressed there) it is the film as it is on a page of its own, captions and all,
-// filling its window over its transport bar, and plays by itself. (Only as a page of its own: copied into the old Tour it is in a shadow root.)
-const REEL = cv.getRootNode() === document && /[?&]embed=reel(?:&|$)/.test(location.search);
+// filling its window over its transport bar, and plays by itself.
+const REEL = /[?&]embed=reel(?:&|$)/.test(location.search);
 const EMBED = !REEL && /[?&]embed(?:[&=]|$)/.test(location.search);
 
 // ---- small maths ----
@@ -110,7 +110,7 @@ function track(keys, t, ease = smoother) {
 }
 
 // ---- the page's colours, read into the drawing ----
-// The drawing's short name for each, and the page's name for it. The names are the tour's, so the film can be shown there too.
+// The drawing's short name for each, and the page's name for it.
 const NAMES = {
   bg: '--bg', deep: '--deep', sky: '--zenith', surface: '--surface', border: '--border', line: '--line', ink: '--logo-ink', text: '--text', muted: '--muted', faint: '--faint',
   accent: '--accent', 'accent-ink': '--accent-ink', dot: '--logo-dot', hot: '--hot', good: '--good',

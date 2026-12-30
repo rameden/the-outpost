@@ -908,8 +908,7 @@ function render(tt) {
 
 // ---- transport ----
 const playB = document.getElementById('play'), scrub = document.getElementById('scrub'), clock = document.getElementById('clock'), chipsOl = document.getElementById('chapters');
-// The chapter list is this page's own; in the Tour the film has only its transport bar.
-const chipEls = !chipsOl ? [] : CHIPS.map(([at, name], k) => { const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<span>${String(k + 1).padStart(2, '0')}</span>${name}`; b.addEventListener('click', () => { t = at + .001; render(t); sync(); }); li.appendChild(b); chipsOl.appendChild(li); return b; });
+const chipEls = CHIPS.map(([at, name], k) => { const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<span>${String(k + 1).padStart(2, '0')}</span>${name}`; b.addEventListener('click', () => { t = at + .001; render(t); sync(); }); li.appendChild(b); chipsOl.appendChild(li); return b; });
 function chipSync(tt) { let a = 0; CHIPS.forEach((c, k) => { if (tt >= c[0]) a = k; }); chipEls.forEach((b, k) => b.setAttribute('aria-current', k === a ? 'true' : 'false')); }
 let t = 0, last = null, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const two = n => String(n).padStart(2, '0'), mmss = s => Math.floor(s / 60) + ':' + two(Math.floor(s % 60));
@@ -937,8 +936,7 @@ requestAnimationFrame(frame);
 // transport bar, with no heading, chapter list or note of its own. Nothing in the film itself changes. It tells the page that
 // frames it { film: 'ready' }, and takes { film: 'theme', theme } to follow that page's light or dark, { film: 'seek', t } to stand at a time
 // and { film: 'play' } to start playing.
-// (Only as a page of its own, which is where it has its chapter list: copied into the old Tour, the address is the Tour's, not the film's.)
-if (chipsOl && /[?&]embed(?:[&=]|$)/.test(location.search)) {
+if (/[?&]embed(?:[&=]|$)/.test(location.search)) {
   const st = document.createElement('style');
   st.textContent = 'html, body { height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
   document.head.appendChild(st);

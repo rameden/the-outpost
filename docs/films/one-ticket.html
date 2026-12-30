@@ -111,7 +111,7 @@ body { background: var(--page); color: var(--text); font-family: var(--body); fo
 .cap { font-size: 42px; fill: var(--ink); }
 .cap-eb { font-size: 12px; letter-spacing: .15em; fill: var(--accent); }
 .roll { font-size: 11.5px; letter-spacing: .14em; }
-/* Route bar: the tour's numbered pins and dashed trail */
+/* Route bar: numbered pins on a dashed trail */
 .pin { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1.5; transition: fill .25s, stroke .25s; }
 .pin-n { font-size: 12px; fill: var(--faint); transition: fill .25s; }
 .stop-l { font-size: 12px; letter-spacing: .12em; fill: var(--faint); transition: fill .25s; }
@@ -998,8 +998,7 @@ requestAnimationFrame(frame);
 // With ?embed in its address (the Tour frames it with ?embed=reel, once Play is pressed there) the film fills its window: the stage over its
 // transport bar, with no note of its own. Nothing in the film itself changes. It tells the page that frames it { film: 'ready' } with its length,
 // and takes { film: 'theme', theme } to follow that page's light or dark, { film: 'seek', t } to stand at a time and { film: 'play' } to start playing.
-// (Only as a page of its own: copied into the old Tour it is in a shadow root, and the address there is the Tour's, not the film's.)
-if (playB.getRootNode() === document && /[?&]embed(?:[&=]|$)/.test(location.search)) {
+if (/[?&]embed(?:[&=]|$)/.test(location.search)) {
   const st = document.createElement('style');
   st.textContent = 'html, body { margin: 0; height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
   document.head.appendChild(st);
