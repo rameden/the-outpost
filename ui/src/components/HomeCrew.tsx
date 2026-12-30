@@ -15,9 +15,9 @@ import type { CampState, Character } from "../types/camp.ts";
 // Where each of the camp's own stands, in hundredths of the box, and the lines between them. A member you
 // added takes the next spare spot; more than there are spots go in a row underneath.
 const SPOTS: Record<string, [number, number]> = {
-  quartermaster: [50, 50], scout: [23, 28], scribe: [75, 22], artificer: [88, 66], warden: [31, 74], wizard: [57, 12], surveyor: [66, 80],
+  quartermaster: [50, 50], scout: [23, 28], scribe: [75, 22], artificer: [88, 66], warden: [31, 74], wizard: [60, 12], surveyor: [66, 80],
 };
-const SPARE: [number, number][] = [[11, 66], [94, 26], [7, 24], [47, 84], [38, 14]];
+const SPARE: [number, number][] = [[11, 66], [94, 24], [7, 24], [38, 14], [42, 87]];
 const JOINS: [string, string][] = [
   ["quartermaster", "scout"], ["quartermaster", "scribe"], ["quartermaster", "artificer"], ["quartermaster", "warden"], ["scout", "warden"],
   ["scribe", "artificer"], ["quartermaster", "wizard"], ["scout", "wizard"], ["quartermaster", "surveyor"], ["artificer", "surveyor"],
