@@ -429,18 +429,33 @@ export const PROFILE_CONCISE: SlackSaid = {
 
 // ---------- A stand-in for Slack's server ----------
 // For the tests that ask one (tests/fixtures/http-mcp-server.mjs, named by SLACK_MCP_TEST_HOST):
-// Slack's read tools, each answering with the shape above for what it was asked, and one tool that
-// posts. A channel named C09CHANGED0 answers in a layout no parser knows, C09N0TTHERE with Slack's
+// Slack's read tools, each answering with the shape above for what it was asked, and the two that
+// write. A channel named C09CHANGED0 answers in a layout no parser knows, C09N0TTHERE with Slack's
 // error, and a search for "nothing" finds none. A thread at LONE_TS is a message with no replies,
 // and one at LONG_TS a long one.
 export const UNKNOWN_LAYOUT = "Channel: #harbour (C09CHANGED0)\n\nMessages are laid out some new way now.\nAda Finch said: hello";
+// What the two write tools answer has never been seen: these are guesses, from what the tools'
+// own descriptions say they give back (a message's link; a channel's link for a draft) and the
+// error codes the draft tool lists. `says` picks which guess a post is answered with:
+//   "link"  { result, message_link }: the new message's address, which holds its ts
+//   "ts"    { ok, channel, ts }: its ts and no address
+//   "bare"  a line of text and nothing to find the message by
+// A post into the harbour thread is one more of its replies from then on, by whoever is signed in
+// (Ada Finch, as the profile answers), so a read with `oldest` has it. A channel takes one draft:
+// a second is refused as Slack's draft tool says it would be. C07C0NNECT0 is shared with another
+// company (Slack Connect), where Slack's server posts nothing; its words for that are made up.
+export const CONNECT_CHANNEL = "C07C0NNECT0";
+export const CONNECT_SAYS = "Cannot post to externally shared (Slack Connect) channels.";
+export const DRAFT_EXISTS = "attached_draft_exists";
+export type StandInSays = { says: "link" | "ts" | "bare" };
 // Answers as the stand-in gives them. What it hands back is the harbour thread's later replies:
 // push one (a StandInReply) and a read of that thread with `oldest` has it, as if somebody had
 // just written it. The thread at C08B0TS0NLY is one only the outpost's Slack app can see.
 type StandIn = { tools: unknown[]; answers: Record<string, (args: any) => unknown> };
-export function slackStandIn(server: StandIn): StandInReply[] {
+export function slackStandIn(server: StandIn, how: StandInSays = { says: "link" }): StandInReply[] {
   const added: StandInReply[] = [];
-  const text = (answer: SlackSaid | string, isError = false) => ({ content: [{ type: "text", text: typeof answer === "string" ? answer : said(answer) }], ...(isError ? { isError } : {}) });
+  const drafts = new Set<string>();
+  const text = (answer: SlackSaid | Record<string, unknown> | string, isError = false) => ({ content: [{ type: "text", text: typeof answer === "string" ? answer : said(answer as SlackSaid) }], ...(isError ? { isError } : {}) });
   const reads: Record<string, (args: any) => unknown> = {
     slack_list_user_channels: (a) => text(a.name_prefix === "zz-nothing" ? MY_CHANNELS_NONE : MY_CHANNELS),
     slack_read_channel: (a) => (a.channel_id === "C09N0TTHERE" ? text("channel_not_found", true)
@@ -459,7 +474,28 @@ export function slackStandIn(server: StandIn): StandInReply[] {
     server.tools.push({ name, description: name, inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } });
     server.answers[name] = answer;
   }
-  server.tools.push({ name: "slack_send_message", description: "Post a message", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false } });
-  server.answers.slack_send_message = () => text("posted");
+  let sent = 0;
+  const writes: Record<string, (args: any) => unknown> = {
+    slack_send_message: (a) => {
+      if (a.channel_id === CONNECT_CHANNEL) return text(CONNECT_SAYS, true);
+      if (a.channel_id === "C09N0TTHERE") return text("channel_not_found", true);
+      // (After everything in the thread so far, a minute on for each one sent.)
+      const ts = `${1773520000 + 60 * sent++}.000${String(100 + sent).slice(-3)}`;
+      if (a.channel_id === "C01HARB0UR" && a.thread_ts === THREAD_TS) added.push({ ts, from: "Ada Finch <ada.finch@quay.example> (U01ADAF1NCH)", time: "2026-03-14 15:26:40 EST", said: String(a.message ?? "").split("\n") });
+      return text(how.says === "bare" ? "Message sent."
+        : how.says === "ts" ? { ok: true, channel: a.channel_id, ts }
+        : { result: "Message sent", message_link: `https://quay.slack.com/archives/${a.channel_id}/p${ts.replace(".", "")}${a.thread_ts ? `?thread_ts=${a.thread_ts}&cid=${a.channel_id}` : ""}` });
+    },
+    slack_send_message_draft: (a) => {
+      if (a.channel_id === "C09N0TTHERE") return text("channel_not_found", true);
+      if (drafts.has(a.channel_id)) return text(DRAFT_EXISTS, true);
+      drafts.add(a.channel_id);
+      return text({ result: "Draft created", channel_link: `https://app.slack.com/client/T01QUAY0000/${a.channel_id}` });
+    },
+  };
+  for (const [name, answer] of Object.entries(writes)) {
+    server.tools.push({ name, description: name, inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false } });
+    server.answers[name] = answer;
+  }
   return added;
 }

@@ -94,6 +94,7 @@ export type SlackRef = { channel: string; ts: string; permalink?: string; name?:
 export type { SlackLinked } from "../../../src/services/projects/conversations.service.ts";
 export type PendingAttachment = Attached & { key: number; status: "uploading" | "ready" | "error"; resource?: { server: string; uri: string }; slack?: SlackRef };
 export type { SlackChannel, SlackHit, SlackMessage, SlackStatus } from "../../../src/services/integrations/slackmcp.service.ts";
+export type { CanWrite as SlackCanWrite, Drafted as SlackDrafted, Posted as SlackPosted, Posting as SlackPosting } from "../../../src/services/integrations/slackpost.service.ts";
 
 import type { chroniclePage } from "../../../src/services/reports/reports.service.ts";
 export type ChroniclePage = NonNullable<ReturnType<typeof chroniclePage>>;

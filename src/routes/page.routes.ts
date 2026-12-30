@@ -25,11 +25,15 @@ const page: Handler = ({ res }) => {
   return send(res, 200, page, "text/html; charset=utf-8");
 };
 
-// What the Tour loads from beside it: its fonts and its screenshots, and nothing else (site-files.service.ts).
+// What the Tour loads from beside it: its fonts, its screenshots and the films it frames, and
+// nothing else (site-files.service.ts). A film is a page, so it goes out under a policy of its own.
 const siteFiles: Handler = ({ res, url }) => {
   const file = siteFile(url.pathname);
   if (!file) return send(res, 404, { error: "Not found" });
-  res.writeHead(200, { "content-type": file.type, "cache-control": SITE_FILE_CACHE, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" });
+  res.writeHead(200, {
+    "content-type": file.type, "cache-control": SITE_FILE_CACHE, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
+    ...(file.policy ? { "content-security-policy": file.policy } : {}),
+  });
   return res.end(file.body);
 };
 
@@ -63,8 +67,9 @@ export const pageRoutes: Route[] = [
     return send(res, 200, withPack(withOutpost(page)), "text/html; charset=utf-8"); // and the pack on, its names and words
   }, { public: true }),
 
-  // The Tour's own files, by name: the fonts it's set in and the screenshots in docs/shots. The repo's, so no token.
-  ...["/fonts/", "/shots/"].map((at) => get(at, siteFiles, { match: "prefix", public: true })),
+  // The Tour's own files, by name: the fonts it's set in, the screenshots in docs/shots and the
+  // films in docs/films. The repo's, so no token.
+  ...["/fonts/", "/shots/", "/films/"].map((at) => get(at, siteFiles, { match: "prefix", public: true })),
 
   // The Parts Catalog's site (docs/parts.html): the design system as a static page, as the tour is. No token.
   get("/parts", ({ res }) => {

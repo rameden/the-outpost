@@ -31,6 +31,7 @@ import { StopInBox } from "./context/StopInBox.tsx";
 import { Restyled } from "./context/Restyled.tsx";
 import { AdhdBadge, useAdhdVersion } from "./AdhdVersion.tsx";
 import { useEditAsk } from "./hooks/useEditAsk.tsx";
+import { SlackPost } from "./context/SlackPost.tsx";
 import { useFeedback } from "./hooks/useFeedback.tsx";
 import { useEvalForm } from "./hooks/useEvalForm.tsx";
 import type { ExpNode, FeedNode, NextStepOffer, QuestNode, QuestTree } from "./reducer.ts";
@@ -202,6 +203,15 @@ function RunFoot({ expId, stop, job }: { expId: string; stop: ReactNode; job: bo
   return <div className="run-stop">{job && <span className="steer-note">A scheduled job is running.</span>}{stop}</div>;
 }
 
+// Under an answer in a conversation with a linked Slack thread: the dialog that posts it there, as
+// you, opens with the answer in it. Read here and not in the card, so linking a thread doesn't
+// draw every card in the conversation.
+function PostToSlack({ text }: { text: string }) {
+  const post = useContext(SlackPost);
+  if (!post) return null;
+  return <IconButton icon="at" label="Post to Slack" title="Post this answer to a Slack thread linked to this conversation, as you. You see and can change the text first." onClick={() => post(text)} />;
+}
+
 function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
   const [stop, setStop] = useState<"idle" | "stopping" | "gone">("idle");
   const [showChanges, setShowChanges] = useState(false);
@@ -279,6 +289,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
                 <IconButton icon="note" label="Note" title="Keep this answer in a note: the one you have open, or a new one" onClick={() => say({ do: "note", text: answerText })} />
               )}
               {reply && <CopyButton text={answerText} label="Copy" title="Copy this answer, as Markdown" />}
+              {reply && <PostToSlack text={answerText} />}
               {reply && answer?.kind === "msg" && <ReadAloud icon text={answerText} markdown what={exp.source === "job" ? `Job report · ${exp.job}` : `${nameNow(answer.who)}'s answer`} />}
               {exp.source !== "job" && <ForkButton expId={exp.expId} />}
               {exp.source !== "job" && (

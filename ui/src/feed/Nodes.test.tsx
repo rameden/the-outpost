@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampEvent } from "../types/camp.ts";
 import { Feed } from "./Feed.tsx";
+import { SlackPost } from "./context/SlackPost.tsx";
 import { createFeedStore } from "./store.ts";
 import { hear } from "../services/bus.service.ts";
 import { player, reading } from "../services/readaloud.service.ts";
@@ -137,6 +138,21 @@ test("a very long message is folded until you ask for all of it", () => {
   expect(ask.className).toBe("ask-text");
   expect(within(ask.closest("article")!).getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
   expect(within(card("Short one")).queryByRole("button", { name: /Show/ })).toBeNull();
+});
+
+test("Post to Slack sits under a finished answer only where the conversation has a linked Slack thread, and hands over the answer", () => {
+  const store = createFeedStore();
+  const post = vi.fn();
+  const view = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store,
+    { type: "expedition_start", id: "s1", task: "What did they decide?", source: "user" },
+    { type: "text", ...qm, text: "They **print one** for the board.", expeditionId: "s1" },
+    { type: "expedition_end", id: "s1", status: "done", text: "done" },
+  );
+  expect(within(card("What did they decide?")).queryByRole("button", { name: "Post to Slack" })).toBeNull(); // no linked thread: nothing offered
+  view.rerender(<SlackPost.Provider value={post}><Feed store={store} onReply={() => {}} onExample={() => {}} /></SlackPost.Provider>);
+  fireEvent.click(within(card("What did they decide?")).getByRole("button", { name: "Post to Slack" }));
+  expect(post.mock.calls).toEqual([["They **print one** for the board."]]);
 });
 
 test("Note under a finished answer asks for the answer itself to be kept in a note", () => {

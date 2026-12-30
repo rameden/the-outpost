@@ -6,13 +6,18 @@ import type { CampState } from "../types/camp.ts";
 import { Toggle } from "../parts/parts.tsx";
 import { complain } from "../components/StatusLine.tsx";
 
+type Skill = Pick<CampState["installedSkills"][number], "owner" | "name" | "alwaysFor">;
+// Who can follow a skill at all: everyone who's sent work for a shared one, its owner for one of their own.
+export const canFollow = (characters: CampState["characters"], skill: Pick<Skill, "owner">) =>
+  characters.filter((c) => takesQuests(c) && (skill.owner === "shared" || c.id === skill.owner));
+
 // Who follows a skill always. Normally a skill is listed for the crew by name and description,
 // and opened when a task seems to match. Ticked here, its instructions go into every one of that
 // crew member's prompts, so they follow it without having to notice it applies.
-export function AlwaysOn({ S, skill, refresh }: { S: CampState; skill: Pick<CampState["installedSkills"][number], "owner" | "name" | "alwaysFor">; refresh: () => void }) {
+export function AlwaysOn({ S, skill, refresh }: { S: CampState; skill: Skill; refresh: () => void }) {
   const [busy, setBusy] = useState(false);
   const on = skill.alwaysFor ?? [];
-  const who = S.characters.filter((c) => takesQuests(c) && (skill.owner === "shared" || c.id === skill.owner));
+  const who = canFollow(S.characters, skill);
   if (!who.length) return null;
   const set = async (id: string, yes: boolean) => {
     setBusy(true);

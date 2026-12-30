@@ -74,11 +74,27 @@ test("the public routes answer without a key, each for itself", async () => {
   const tour = await s.get("/splash", null);
   assert.ok([200, 404].includes(tour.status), `/splash: ${tour.status}`);
   // The Tour's fonts and screenshots: by name, with their type, and nothing else under either address.
+  // Neither is a page, so neither carries a policy.
   for (const [path, type] of [["/shots/plan-light.webp", "image/webp"], ["/shots/plan-dark.webp", "image/webp"], ["/fonts/outpost-sans-regular.woff2", "font/woff2"], ["/fonts/outpost-display-bold.woff2", "font/woff2"]]) {
     const got = await fetch(`${s.at}${path}`);
     assert.deepEqual([got.status, got.headers.get("content-type"), got.headers.get("x-content-type-options"), got.headers.get("cache-control")], [200, type, "nosniff", "public, max-age=86400"], path);
     assert.deepEqual(Buffer.from(await got.arrayBuffer()), readFileSync(new URL(`../../${path.startsWith("/shots/") ? "docs/shots" : "ui/src/styles/fonts"}/${path.split("/")[2]}`, import.meta.url)), path);
   }
+  // A film: a page, under the policy that lets it draw, load nothing and be framed by this outpost only.
+  for (const path of ["/films/whole-sky.html", "/films/whole-sky.html?embed", "/films/ground-to-sky.html"]) {
+    const got = await fetch(`${s.at}${path}`);
+    assert.deepEqual([got.status, got.headers.get("content-type"), got.headers.get("x-content-type-options"), got.headers.get("cache-control")], [200, "text/html; charset=utf-8", "nosniff", "public, max-age=86400"], path);
+    assert.equal(got.headers.get("content-security-policy"), "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'", path);
+    assert.deepEqual(Buffer.from(await got.arrayBuffer()), readFileSync(new URL(`../../docs/films/${path.split("/")[2].split("?")[0]}`, import.meta.url)), path);
+  }
+  for (const path of ["/films/..%2Findex.html", "/films/..%2F..%2Fcamp%2Fsettings.json", "/films/stars-to-mark-dark.gif", "/films/no-such-film.html", "/films/Whole-Sky.html", "/films/", "/films/whole-sky.html/x", "/films/deeper%2Fwhole-sky.html"]) {
+    const got = await s.get(path, null);
+    assert.equal(got.status, 404, path);
+    assert.deepEqual(got.json, { error: "Not found" }, path);
+  }
+  assert.deepEqual((await s.get("/films/../index.html", null)).json, GATE);
+  // And the Tour is the page allowed to frame one: its policy says the outpost's own address, and no other.
+  if (tour.status === 200) assert.match((await fetch(`${s.at}/splash`)).headers.get("content-security-policy") ?? "", /; frame-src 'self';/);
   for (const path of ["/shots/..%2F..%2Fcamp%2Fsettings.json", "/fonts/..%2F..%2F..%2F..%2Foutpost.json", "/shots/deeper%2Fplan-light.webp", "/fonts/OFL.txt", "/fonts/outpost-sans-bold.woff2", "/shots/no-such-shot.webp", "/shots/", "/shots/plan-light.webp/x"]) {
     const got = await s.get(path, null);
     assert.equal(got.status, 404, path);

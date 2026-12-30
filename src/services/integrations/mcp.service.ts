@@ -70,13 +70,14 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { campMode, refuse } from "../../tools/tools.tool.js";
 import { ask } from "../run/ask.service.js";
-import { currentSignal, inRun } from "../run/context.service.js";
+import { currentSignal, currentThread, inRun } from "../run/context.service.js";
 import { trustedHere, underGitHub, webAccess } from "../run/webaccess.service.js";
-import { webSetting } from "../projects/conversations.service.js";
+import { slackLinks, webSetting } from "../projects/conversations.service.js";
+import { slackPostCard } from "../../shared/slacklinks.js";
 import { emit } from "../run/events.service.js";
 import { childEnv } from "../run/sandbox.service.js";
 import { campFile } from "../../config/paths.js";
@@ -91,6 +92,9 @@ import { pages } from "./mcppages.service.js";
 import { sha256 } from "../../utils/hash.js";
 import { fixable } from "../../utils/errors.js";
 import { retryAfterMs } from "../../utils/retryafter.js";
+import { mayHaveActed } from "../../tools/outcome.js";
+import { canonical } from "../run/oplog.service.js";
+import { pageWrite, pageWriteDone, pageWriteNotRun, pageWriteStarted } from "../../stores/pagewrites.store.js";
 
 export const MCP_PATH = campFile("mcp.json");
 const READ_NAME = /^(get|list|search|read|find|describe|lookup|view|show|count)[_-]?/i;
@@ -709,6 +713,95 @@ export async function readFrom(server: string, tool: string, args: Record<string
   return { text, ...(data && typeof data === "object" && !Array.isArray(data) ? { data: data as Record<string, unknown> } : {}) };
 }
 
+// One change made through a server for the outpost's own code, because you asked for it in the page:
+// a reply posted to Slack from its dialog (slackpost.service.ts). Never a crew member's call: theirs
+// come through mcpToolsFor, and each one asks you first. Here the asking is the page's own, done
+// before this is called. readFrom's rule stands as it is: a read never runs a tool that changes
+// something, and this is the only other way in.
+//
+// Refused, each saying what to change: an entry without "allowWrite": true, a tool the server
+// doesn't offer this sign-in (or that the entry's "tools" leaves out), and one held for review on
+// its card. The call is callTool's with no second try: a change that may have gone through is
+// never made again by itself.
+//
+// Journaled like a crew member's side-effecting call (oplog.service.ts), in a record of the page's
+// own (pagewrites.store.ts): written down as started before the call and with its outcome after.
+// key: the page's id for this one attempt (its x-idempotency-key). The same attempt sent again
+// after it finished is answered what it answered then (again: true), and one that started and has
+// no outcome on record, because the outpost went down under it, is refused as MayHaveGone: look
+// before sending it anew. Without a key every call is its own attempt. A 429 is thrown as
+// ComeBackLater, as a read's is, and is on record as never made.
+export type WriteAnswer = ReadAnswer & { again?: true };
+export class MayHaveGone extends Error {}
+// The server answered a change with an error of its own. said: its words, cut short.
+export class AnsweredNo extends Error {
+  constructor(server: string, tool: string, readonly said: string) { super(`${server} answered ${tool} with an error: ${said}`); }
+}
+export async function writeFrom(server: string, tool: string, args: Record<string, unknown> = {}, o: { signal?: AbortSignal; key?: string } = {}): Promise<WriteAnswer> {
+  const cfg = loadConfig()[server];
+  if (!cfg) throw fixable(`There's no server named ${server} in camp/mcp.json.`);
+  if (!cfg.allowWrite) throw fixable(noWrite(server));
+  const p = getConnection(server, cfg);
+  if (!(await inTime(server, p, false, o.signal))) throw o.signal?.aborted ? new Error(`Stopped before ${server} answered.`) : new NeverAnswered(`${server} hasn't answered yet. It's still being tried.`);
+  const conn = await p;
+  const t = conn.tools.find((x) => x.name === tool);
+  if (!t || (cfg.tools && !cfg.tools.includes(tool))) throw fixable(noTool(server, tool, !!t));
+  if (conn.held.has(tool)) throw fixable(heldTool(server, tool));
+  const op = `pw_${sha256(`${journalAs(server, cfg, t)}\n${canonical(args)}\n${o.key ?? randomUUID()}`, 16)}`;
+  const before = o.key ? pageWrite(op) : undefined;
+  if (before?.done && !before.done.failed) return { ...said(before.done.result), again: true };
+  if (before?.started && !before.done) throw new MayHaveGone(`This was sent to ${server} once already, and the outpost stopped before ${server} answered, so it may have gone through. Look before sending it again.`);
+  pageWriteStarted(op, server, tool);
+  let result: any;
+  try { result = await callTool(server, cfg, tool, args, false, o.signal); }
+  catch (e) {
+    // A 429 took nothing, and neither did a server that no longer lets the outpost in. A call that
+    // was stopped, timed out or lost its connection may have arrived: it stays as started.
+    const signIn = !(e instanceof ComeBackLater) && status.get(server)?.state === "signin";
+    if (e instanceof ComeBackLater || signIn) pageWriteNotRun(op);
+    else if (!o.signal?.aborted && !mayHaveActed(e)) pageWriteDone(op, `Error: ${(e as Error)?.message ?? e}`, true);
+    if (signIn) throw new SignInNeeded(signInWhy(server, cfg));
+    throw e;
+  }
+  const text = (Array.isArray(result?.content) ? result.content : []).filter((b: any) => b?.type === "text").map((b: any) => String(b.text ?? "")).join("\n");
+  const data = result?.structuredContent && typeof result.structuredContent === "object" && !Array.isArray(result.structuredContent) ? result.structuredContent as Record<string, unknown> : undefined;
+  if (result?.isError) {
+    const words = stripInvisible(text).slice(0, 500) || "it didn't say what";
+    pageWriteDone(op, `Error: ${words}`, true);
+    throw new AnsweredNo(server, tool, words);
+  }
+  // (On record as the page would read it again: its structured content when it sent any, else its text.)
+  pageWriteDone(op, data ? JSON.stringify(data) : text);
+  return { text, ...(data ? { data } : {}) };
+}
+// An answer as it was put on record, read back.
+function said(kept: string): ReadAnswer {
+  try { const data = JSON.parse(kept); if (data && typeof data === "object" && !Array.isArray(data)) return { text: kept, data }; } catch { /* its text */ }
+  return { text: kept };
+}
+const noWrite = (server: string) => `${server}'s entry in camp/mcp.json doesn't have "allowWrite": true, so nothing is changed through it from here. Add it to the entry, then accept the tools it brings on ${server}'s card in Settings → Connectors.`;
+const noTool = (server: string, tool: string, there: boolean) => there
+  ? `${server} has no tool named ${tool} among the ones its entry in camp/mcp.json lets through: add it to the entry's "tools".`
+  : `${server} doesn't offer a tool named ${tool}. A server offers a tool only to a sign-in that was granted what the tool needs: check the access asked for in ${server}'s entry in camp/mcp.json, then sign in again on its card in Settings → Connectors.`;
+const heldTool = (server: string, tool: string) => `${tool} is new, or has changed since you accepted ${server}'s tools: accept it on its card in Settings → Connectors first.`;
+
+// Whether a change could be made through a server's tool right now, without making one or asking
+// the server anything new: undefined when it could, else why not, in the words writeFrom would
+// refuse it with (lacks: which of the three it is, for whoever words it for one server).
+export async function writable(server: string, tool: string): Promise<{ lacks: "server" | "allowWrite" | "tool" | "accept"; why: string } | undefined> {
+  const cfg = loadConfig()[server];
+  if (!cfg) return { lacks: "server", why: `There's no server named ${server} in camp/mcp.json.` };
+  if (!cfg.allowWrite) return { lacks: "allowWrite", why: noWrite(server) };
+  const p = connections.get(server);
+  if (!p || !live.has(p)) return { lacks: "server", why: `${server} isn't connected.` };
+  const conn = await p.catch(() => undefined);
+  if (!conn) return { lacks: "server", why: `${server} isn't connected.` };
+  const t = conn.tools.find((x) => x.name === tool);
+  if (!t || (cfg.tools && !cfg.tools.includes(tool))) return { lacks: "tool", why: noTool(server, tool, !!t) };
+  if (conn.held.has(tool)) return { lacks: "accept", why: heldTool(server, tool) };
+  return undefined;
+}
+
 // One server's status, connecting it if it hasn't been tried: connectorStatus for the one.
 // Undefined when there's no server by that name.
 export async function statusOf(name: string): Promise<ConnectorStatus | undefined> {
@@ -896,7 +989,9 @@ export async function mcpToolsFor(agentId: string, web?: WebSetting, o: { signal
           if (inRun() && !allowedIn(cfg, webAccess(), trustedHere().includes(server))) return refuse(ctx, `Not run: this project's settings were changed since this run began, and ${server} isn't used in it as it's set now.`);
           if (write) {
             if (campMode.unattended) return refuse(ctx, `Not run: ${t.name} makes changes, and nobody is here to approve it.`);
-            const ok = await ask({ kind: "tool", title: `🔌 Allow ${server} → ${t.name}?`, body: JSON.stringify(input, null, 2) });
+            // (A message a crew member would post to Slack is shown as where it goes and what it says.)
+            const card = readsSlack(cfg) ? slackPostCard(t.name, input, slackLinks(currentThread() ?? "").threads) : undefined;
+            const ok = await ask({ kind: "tool", title: `🔌 Allow ${server} → ${t.name}?`, body: card ?? JSON.stringify(input, null, 2) });
             if (ok.toLowerCase() !== "y") return refuse(ctx, "The user declined this call.");
           }
           return toOutput(await callTool(server, cfg, t.name, input ?? {}, !write, currentSignal()), from);

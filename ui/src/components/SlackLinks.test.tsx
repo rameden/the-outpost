@@ -161,3 +161,20 @@ test("a conversation that began in Slack: its own thread comes from the outpost'
   expect(screen.getByText("This conversation began in this thread.")).toBeTruthy();
   expect(screen.getByText(/signed in as you, couldn't read it: channel_not_found/)).toBeTruthy();
 });
+
+test("Post to Slack… is in a thread's menu when the page can open its dialog, and names the thread; a reply posted has the links read afresh", async () => {
+  const onPost = vi.fn();
+  const view = render(<SlackLinks conversation={{ id: "c1", slack: linked.threads }} onBring={() => {}} onPost={onPost} looks={0} />);
+  await checked(1);
+  openMenu(/#harbour/);
+  expect(items()).toEqual(["Open the thread", "Bring in new replies", "Post to Slack…", "Check for new replies", "Unlink"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Post to Slack…" }));
+  expect(onPost.mock.calls.map(([l]) => [l.channel, l.ts])).toEqual([["C01HARB0UR", TS]]);
+  // Posted: readTo has moved past your reply, the list is read again, and Slack isn't asked what's new a second time.
+  news = () => ({ json: { new: 3, at: 1 } });
+  linked = { threads: [harbour({ readTo: "1773520000.000101" })] };
+  view.rerender(<SlackLinks conversation={{ id: "c1", slack: [harbour()] }} onBring={() => {}} onPost={onPost} looks={1} />);
+  await waitFor(() => expect(to("/api/slack/linked")).toHaveLength(2));
+  expect(to("/api/slack/new")).toHaveLength(1);
+  expect(chips()).toEqual(["#harbour · Do we still print the tide tables?"]);
+});

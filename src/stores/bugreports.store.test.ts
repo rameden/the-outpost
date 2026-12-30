@@ -335,7 +335,8 @@ test("the date set a year ahead deletes nothing: not what this run has listed or
   for (const id of all) assert.ok(Math.abs(Date.parse(note(id).due!) - t) < 5000, `${id} is noted as past its days`);
   assert.deepEqual(sweepReports({ limits: day, now: t + 19 * 60 * 60_000, up: restarted() }), none, "not yet");
   // A report that isn't past its days any more has the note taken off it.
-  const longer = { ...day, days: 30 };
+  // (Their first time is a fixed date, so the limit is counted from it: a fixed 30 days stopped being longer on 12/30/2026.)
+  const longer = { ...day, days: Math.ceil((t - real) / DAY) + 30 };
   assert.deepEqual(sweepReports({ limits: longer, now: t + 20 * 60 * 60_000, up: restarted() }), none);
   assert.equal(note(all[0]).due, undefined);
   assert.deepEqual(sweepReports({ limits: day, now: t + 21 * 60 * 60_000, up: restarted() }), none, "found past its days again: noted again");

@@ -120,8 +120,9 @@ export default defineConfig({
       "/events": { target: CAMP, changeOrigin: true },
       "/splash": { target: CAMP, changeOrigin: true },
       "/parts": { target: CAMP, changeOrigin: true },
-      "/fonts": { target: CAMP, changeOrigin: true }, // the Tour's fonts and pictures, which it loads from beside it
+      "/fonts": { target: CAMP, changeOrigin: true }, // the Tour's fonts, pictures and films, which it loads from beside it
       "/shots": { target: CAMP, changeOrigin: true },
+      "/films": { target: CAMP, changeOrigin: true },
     },
   },
   test: {
