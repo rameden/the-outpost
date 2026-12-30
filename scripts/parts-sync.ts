@@ -1310,6 +1310,12 @@ tsx = swap(tsx, `      <Avatar crew="scribe" size={22} />
 tsx = swap(tsx, "  /** Connected or signed in: the pill turns good. */\n  ok?: boolean;\n  /** This one runs the crew: a 2px text-coloured edge. */",
   "  /** Connected or signed in: the pill turns good. */\n  ok?: boolean;\n  /** App patch (parts-sync.ts). The pill's tone when ok's good or plain doesn't say it: live for one to look at, bad for one that failed. */\n  tone?: PillProps[\"tone\"];\n  /** This one runs the crew: a 2px text-coloured edge. */", "a provider tile's ok prop");
 tsx = swap(tsx, "            <Pill tone={t.ok ? \"done\" : \"plain\"}>{t.status}</Pill>", "            <Pill tone={t.tone ?? (t.ok ? \"done\" : \"plain\")}>{t.status}</Pill>", "a provider tile's pill");
+// And the card in its panel, so the two pills agree: Settings → Connectors' cards say a server's error or
+// a sign-in that's needed in the tone their tiles do.
+tsx = swap(tsx, "  status?: React.ReactNode;\n  ok?: boolean;\n  /** What happens to the work sent there, in one muted line. */",
+  "  status?: React.ReactNode;\n  ok?: boolean;\n  /** App patch (parts-sync.ts). The pill's tone when ok's good or plain doesn't say it, as on its tile. */\n  tone?: PillProps[\"tone\"];\n  /** What happens to the work sent there, in one muted line. */", "a provider card's ok prop");
+tsx = swap(tsx, "export function ProviderCard({ name, status, ok, note, children }: ProviderCardProps) {", "export function ProviderCard({ name, status, ok, tone, note, children }: ProviderCardProps) {", "a provider card's props");
+tsx = swap(tsx, "<h4>{name}</h4>{status && <Pill tone={ok ? \"done\" : \"plain\"}>{status}</Pill>}", "<h4>{name}</h4>{status && <Pill tone={tone ?? (ok ? \"done\" : \"plain\")}>{status}</Pill>}", "a provider card's pill");
 
 writeFileSync(partsAt, tsx);
 
