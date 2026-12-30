@@ -158,7 +158,8 @@ test("a run that leaves commits to push ends with a button for it, though nobody
   assert.equal(turn.reply, "Committed on feed.", "the turn is kept as it was, with the step beside it");
   assert.deepEqual(turn.leftAt?.map((l) => [l.branch, l.tip]), [["feed", git("rev-parse", "HEAD")]]);
   // The page is told which branch a walkthrough would explain, for the Walk through button beside Push.
-  const { walk, ...next } = events.find((e) => e.type === "expedition_end").next;
+  const { next: { walk, ...next }, toWalk } = events.find((e) => e.type === "expedition_end");
+  assert.deepEqual(toWalk, [walk]);
   assert.deepEqual(next, { id: turn.next!.id, label: "Push", who: "artificer" });
   assert.deepEqual([walk.branch, canon(walk.path), walk.link], ["feed", canon(repo), turn.leftAt![0].link]);
 });
@@ -171,10 +172,14 @@ test("none is offered under a question, over one the Quartermaster offered, or w
   script = (b) => (isFirstTurn(b) ? offers(b) : commits("Ready.")());
   await runExpedition("Fix the feed", { id: "ns-m3" });
   assert.equal(turnOf("ns-m3")!.next?.label, "Post");
+  // The branch can be walked through all the same: under the question, and beside the step they offered.
+  const walks = (id: string) => events.find((e) => e.type === "expedition_end" && e.id === id).toWalk?.map((w: any) => w.branch);
+  assert.deepEqual([walks("ns-m2"), walks("ns-m3")], [["feed"], ["feed"]]);
   const stop = new AbortController();
   script = () => { const r = commits("Committed.")(); stop.abort(); return r; };
   assert.equal((await runExpedition("Fix the feed", { id: "ns-m4", signal: stop.signal })).status, "stopped");
   assert.equal(turnOf("ns-m4")!.next, undefined);
+  assert.equal(walks("ns-m4"), undefined);
 });
 
 test("one sent with its button that is still there to do isn't offered straight back", async () => {

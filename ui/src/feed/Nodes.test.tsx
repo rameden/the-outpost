@@ -376,6 +376,25 @@ test("beside a Push the camp offered, Walk through asks for the branch's walkthr
   await vi.waitFor(() => expect(within(card("Count by a step")).queryByRole("button", { name: "Walk through" })).toBeNull());
 });
 
+test("a step the crew offered, or none at all, leaves each repo's branch to walk through, until the conversation moves on", async () => {
+  vi.useRealTimers();
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  const apply = (...bodies: object[]) => act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); });
+  const toWalk = [{ link: "web", path: "/r/web-limits", branch: "limits" }, { link: "api", path: "/r/api-limits", branch: "limits" }];
+  const walks = (task: string) => within(card(task)).queryAllByRole("button", { name: /^Walk through/ }).map((b) => b.textContent);
+  apply({ type: "expedition_start", id: "m1", thread: "m1", task: "Limit the share route", source: "user", expeditionId: "m1" },
+    { type: "expedition_end", id: "m1", status: "done", text: "Committed in both.", next: { id: "q1", label: "Open the PRs", who: "artificer" }, toWalk },
+    { type: "expedition_start", id: "m2", thread: "m2", task: "Limit the other route", source: "user", expeditionId: "m2" },
+    { type: "expedition_end", id: "m2", status: "done", text: "Is the name right?", toWalk: toWalk.slice(0, 1) });
+  await vi.waitFor(() => expect(walks("Limit the share route")).toEqual(["Walk through web", "Walk through api"]));
+  expect(within(card("Limit the share route")).getByRole("button", { name: "Open the PRs" })).toBeTruthy();
+  expect(walks("Limit the other route")).toEqual(["Walk through"]);
+  apply({ type: "expedition_start", id: "m3", thread: "m2", task: "Yes", source: "user", expeditionId: "m3" });
+  await vi.waitFor(() => expect(walks("Limit the other route")).toEqual([]));
+  expect(walks("Limit the share route")).toHaveLength(2);
+});
+
 test("a crew member you wrote to who says it's a teammate's job: the button under the reply sends the request on", async () => {
   vi.useRealTimers();
   const store = createFeedStore();

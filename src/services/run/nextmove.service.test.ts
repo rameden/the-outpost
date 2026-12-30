@@ -10,7 +10,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import type { Place, Looking } from "./nextmove.service.ts";
 
 enterSandbox("nextmove");
-const { nextMove, endsAsking, branchesLeft, placesLeft } = await import("./nextmove.service.ts");
+const { nextMove, toWalk, endsAsking, branchesLeft, placesLeft } = await import("./nextmove.service.ts");
 const { addLink } = await import("../projects/links.service.ts");
 const { rl } = await import("./terminal.service.ts");
 after(() => rl.close());
@@ -18,7 +18,7 @@ after(() => rl.close());
 // ---------- Which move ----------
 const TIP = "a".repeat(40);
 const place = (over: Partial<Place> = {}): Place => ({ link: "web", root: "/r/web", path: "/r/web", branch: "feed", tip: TIP,
-  made: false, ours: true, pushed: true, gone: false, ahead: 0, behind: 0, commits: 2, pull: null, ...over });
+  made: false, ours: true, pushed: true, gone: false, ahead: 0, behind: 0, commits: 2, dirty: false, fresh: false, pull: null, ...over });
 const pull = (over: Partial<NonNullable<Place["pull"]>> = {}) => ({ number: 7, url: "https://github.com/acme/web/pull/7", state: "OPEN" as const, head: TIP, mine: true, unanswered: 0, ...over });
 const label = (...p: Place[]) => nextMove(p)?.label;
 
@@ -67,6 +67,25 @@ test("two moves are a choice, so neither is offered; clearing up waits for the r
   assert.equal(label(), undefined);
 });
 
+test("every branch with commits to send can be walked through, however many there are", () => {
+  const web = place({ pushed: false, ahead: 2 }), api = place({ link: "api", root: "/r/api", path: "/r/api-feed", pushed: false, ahead: 1 });
+  assert.equal(label(web, api), undefined, "two pushes are a choice");
+  assert.deepEqual(toWalk([web, api]), [{ link: "web", path: "/r/web", branch: "feed" }, { link: "api", path: "/r/api-feed", branch: "feed" }]);
+  assert.equal(label({ ...web, dirty: true }), undefined, "what isn't committed may belong with the push");
+  assert.equal(toWalk([{ ...web, dirty: true }]).length, 1, "a walkthrough is of the commits");
+});
+
+test("commits a run made and sent itself can be walked through after it, and not after every run that follows", () => {
+  const walks = (over: Partial<Place>) => toWalk([place(over)]).length;
+  assert.equal(walks({ fresh: true, pull: pull() }), 1, "committed, pushed and opened in one go");
+  assert.equal(walks({ pull: pull() }), 0, "up for review, with nothing new on it");
+  assert.equal(walks({ fresh: true, commits: 0, pull: pull() }), 0, "no commits of the branch's own");
+  assert.equal(walks({ fresh: true, ours: false }), 0, "commits made elsewhere");
+  assert.equal(walks({ fresh: true, pull: pull({ mine: false }) }), 0, "someone else's pull request");
+  assert.equal(walks({ fresh: true, pull: pull({ state: "MERGED" }) }), 0, "shipped");
+  assert.equal(walks({ fresh: true, gone: true }), 0, "its branch was deleted on the remote");
+});
+
 test("the brief stands on its own: the branch, where it is, and what not to do", () => {
   const step = nextMove([place({ pushed: false, ahead: 2 })])!;
   assert.equal(step.who, "artificer");
@@ -107,7 +126,7 @@ test("commits made in the linked folder during the run are read, then pushed, th
   r.git(["switch", "-qc", "feed"]);
   r.commit(); const tip = r.commit();
   const [p] = await read(r.look());
-  assert.deepEqual({ ...p, root: "", path: "" }, { link: r.link.name, root: "", path: "", branch: "feed", tip, made: false, ours: true, pushed: false, gone: false, ahead: 2, behind: 0, commits: 2, pull: null });
+  assert.deepEqual({ ...p, root: "", path: "" }, { link: r.link.name, root: "", path: "", branch: "feed", tip, made: false, ours: true, pushed: false, gone: false, ahead: 2, behind: 0, commits: 2, dirty: false, fresh: true, pull: null });
   assert.equal(nextMove([p])!.label, "Push");
   // Pushed by the next run, which commits nothing itself: known by where the last one left it.
   r.pushed("feed");
@@ -117,6 +136,7 @@ test("commits made in the linked folder during the run are read, then pushed, th
   const turns = [{ thread: "c1", leftAt }] as any;
   assert.deepEqual(await branchesLeft({ ...later, turns }), leftAt);
   assert.equal(nextMove(await read({ ...later, turns }))!.label, "Open a PR");
+  assert.equal((await read({ ...later, turns }))[0].fresh, false, "that run made none of them");
   assert.deepEqual(await read({ ...later, turns: [{ thread: "c2", leftAt }] as any }), [], "another conversation's");
   assert.deepEqual(await read(r.look({ turns: [{ thread: "c2", leftAt }] as any })), [], "though it was committed while this one ran");
 });
@@ -130,7 +150,9 @@ test("nothing is read where there's nothing certain to offer", async () => {
   assert.deepEqual(await read(r.look()), [], "a commit from before the run");
   r.commit();
   writeFileSync(join(r.dir, "half.txt"), "half");
-  assert.deepEqual(await read(r.look()), [], "changes nobody committed");
+  const half = await read(r.look());
+  assert.equal(nextMove(half), undefined, "changes nobody committed");
+  assert.deepEqual(toWalk(half).map((w) => w.branch), ["old"], "though the commits can be walked through");
   assert.equal((await branchesLeft(r.look())).length, 1, "though the branch is kept as this conversation's");
   assert.deepEqual(await read(r.look({ links: [] })), [], "a link the run couldn't work in");
 });

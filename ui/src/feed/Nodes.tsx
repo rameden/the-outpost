@@ -23,7 +23,7 @@ import { WorkspaceBox } from "./Workspaces.tsx";
 import { AsideButton } from "./Aside.tsx";
 import { AskOnSide, SideNotes } from "./Side.tsx";
 import { NextStepButton } from "./NextStepButton.tsx";
-import { WalkButton, WalkCards } from "../walkthrough/InFeed.tsx";
+import { WalkButtons, WalkCards } from "../walkthrough/InFeed.tsx";
 import { ForkButton } from "./Fork.tsx";
 import { PlanList } from "./PlanList.tsx";
 import { ProcChips } from "./ProcChips.tsx";
@@ -247,8 +247,9 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
             {rated && evalForm.button}
             {!ok && <Pill tone="bad">{spaced(end.status)}</Pill>}
             {step}
-            {/* Beside a Push or Open a PR the camp offered: the branch explained first, for whoever wants it. */}
-            {ok && end.next?.walk && exp.thread && <WalkButton thread={exp.thread} after={exp.expId} at={end.next.walk} />}
+            {/* The branches it left commits on, each explained for whoever wants it, whatever step is offered.
+                (A run from before they were listed has the one its Push or Open a PR was for.) */}
+            {ok && exp.thread && <WalkButtons thread={exp.thread} after={exp.expId} of={end.toWalk ?? (end.next?.walk ? [end.next.walk] : [])} />}
             {/* Once: a run a later one has taken up has nothing left to resume (its own Resume is the later one's). */}
             {!ok && exp.source !== "job" && !exp.carriedOnBy && (
               <Button small variant="primary" title={`Start again from what this ${w("expedition")} had done, without redoing finished work`} disabled={resuming} onClick={resume}>Resume</Button>
