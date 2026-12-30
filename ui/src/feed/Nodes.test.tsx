@@ -330,6 +330,36 @@ test("a next step the reply offered: its button shows once the run is done, send
   await vi.waitFor(() => expect(within(card("Review PR 6002")).queryByRole("button", { name: "Post" })).toBeNull());
 });
 
+test("beside a Push the camp offered, Walk through asks for the branch's walkthrough; Push is still one press, and other steps have none", async () => {
+  vi.useRealTimers();
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  const apply = (...bodies: object[]) => act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); });
+  const walk = { link: "web", path: "/r/web-tally", branch: "by-step" };
+  apply({ type: "expedition_start", id: "w1", thread: "w1", task: "Count by a step", source: "user", expeditionId: "w1" },
+    { type: "text", ...qm, text: "Committed on by-step.", expeditionId: "w1" },
+    { type: "expedition_end", id: "w1", status: "done", text: "Committed on by-step.", next: { id: "p1", label: "Push", who: "artificer", walk } },
+    { type: "expedition_start", id: "w2", thread: "w2", task: "Review PR 7", source: "user", expeditionId: "w2" },
+    { type: "expedition_end", id: "w2", status: "done", text: "Post it?", next: { id: "p2", label: "Post", who: "warden" } });
+  await vi.waitFor(() => expect(within(card("Count by a step")).getByRole("button", { name: "Push" })).toBeTruthy());
+  const foot = within(card("Count by a step").querySelector<HTMLElement>(".exp-foot")!);
+  expect(foot.getAllByRole("button").map((b) => b.textContent).filter((t) => t === "Push" || t === "Walk through")).toEqual(["Push", "Walk through"]); // beside it, after it
+  expect(foot.getByRole("button", { name: "Push" }).className).toContain("pc-btn--primary"); // Push is the filled one
+  expect(foot.getByRole("button", { name: "Walk through" }).className).not.toContain("pc-btn--primary");
+  expect(within(card("Review PR 7")).queryByRole("button", { name: "Walk through" })).toBeNull();
+  expect(posts.filter((p) => p.path.startsWith("/api/walkthrough"))).toEqual([]); // nothing is built, or asked about, until it's pressed
+
+  fireEvent.click(foot.getByRole("button", { name: "Walk through" }));
+  await vi.waitFor(() => expect(posts).toContainEqual({ path: "/api/walkthrough", body: { thread: "w1", after: "w1", link: "web", path: "/r/web-tally" } }));
+  // Push never waits on it: one press sends the step, as it did.
+  fireEvent.click(foot.getByRole("button", { name: "Push" }));
+  await vi.waitFor(() => expect(posts).toContainEqual({ path: "/api/send", body: { next: "p1" } }));
+  expect(posts.filter((p) => p.path === "/api/send")).toHaveLength(1);
+  // The conversation moves on: the offer goes, and Walk through with it.
+  apply({ type: "expedition_start", id: "w3", thread: "w1", task: "Push it", source: "user", expeditionId: "w3" });
+  await vi.waitFor(() => expect(within(card("Count by a step")).queryByRole("button", { name: "Walk through" })).toBeNull());
+});
+
 test("a crew member you wrote to who says it's a teammate's job: the button under the reply sends the request on", async () => {
   vi.useRealTimers();
   const store = createFeedStore();

@@ -31,7 +31,7 @@ export type CampEventBody =
   // heldSteps: the plan's steps that never started because a step before them came back and isn't finished.
   // stepsLeft: how many of the plan's steps aren't finished, those included (a run that ended "done" with some isn't all done).
   | { type: "expedition_end"; id: string; status: string; text: string; changed?: number; repo?: boolean; heldSteps?: number[]; stepsLeft?: number;
-      next?: { id: string; label: string; who: string };
+      next?: { id: string; label: string; who: string; walk?: { link: string; path: string; branch: string } }; // walk: the branch it would push or open a pull request for, which can be walked through first
       choices?: ChoicesOffer; // choices offered for the user to pick from with a button (choices.service.ts), shown as rows under the reply
       workspaces?: { link: string; path: string; branch: string; base?: string; created?: boolean; changed: number; commits: number }[] }
   | { type: "steer"; id: string; text: string } // you said something to a running expedition

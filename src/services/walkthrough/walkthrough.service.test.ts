@@ -10,7 +10,9 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { piecesOf } from "../../shared/walkthrough.ts";
 
 enterSandbox("walkthrough");
-const { buildWalkthrough, letGoOfWalkthroughs, setFactsReaderForTests, stopWalkthrough, walkEstimate, walkStatus } = await import("./walkthrough.service.ts");
+const { buildWalkthrough, builtWalkthrough, keepWalk, letGoOfWalkthroughs, placeOfConversation, setFactsReaderForTests, stopWalkthrough, walkEstimate, walkStatus, walkText } = await import("./walkthrough.service.ts");
+const { recordTurn } = await import("../../stores/threads.store.ts");
+const { history } = await import("../projects/conversations.service.ts");
 const { setStopsRunnerForTests } = await import("./stops.service.ts");
 type Runner = NonNullable<Parameters<typeof setStopsRunnerForTests>[0]>;
 const { WALKTHROUGHS_DIR, keptFor } = await import("../../stores/walkthroughs.store.ts");
@@ -170,6 +172,7 @@ test("stops that fail the check twice are kept and said to be unchecked, with wh
   ]);
   assert.equal(got.walkthrough!.took.asks, 2);
   assert.equal(got.walkthrough!.took.input, 9000);
+  assert.deepEqual(got.walkthrough!.took.firstFailed, got.walkthrough!.failed, "the first answer failed on the same two things");
   // It's kept: asked for again, the same one comes back and no model is asked.
   assert.equal((await buildWalkthrough(at)).state, "unchecked");
   assert.equal(asks, 2);
@@ -332,4 +335,102 @@ test("a folder that's no longer linked keeps none", async () => {
   removeLink(r.link);
   assert.equal(await letGoOfWalkthroughs(), 1);
   await assert.rejects(walkStatus(at), (e: any) => e.status === 404);
+});
+
+// ---------- What phase 3 added: the first answer's failures, uncommitted edits, a conversation's own branch, plain words ----------
+const louder = (mark: string) => lines("export function greet(name: string) {", `  return \`Hello, ${"${name}"}${mark}\`;`, "}", "", "export function part(name: string) {", "  return `Goodbye, ${name}`;", "}");
+
+test("what the first answer failed on is kept with what the build took, although the second passed", async () => {
+  const r2 = repo(), here = { link: r2.link, path: r2.dir };
+  asks = 0;
+  setStopsRunnerForTests(async (o) => { asks++; return { text: asks === 1 ? oneStop(handlesIn(o.told), { words: "greet() now calls shout()." }) : oneStop(handlesIn(o.told)), status: "done", usage, model: o.model, costUsd: 0.02 }; });
+  const got = await builtWalkthrough(here);
+  assert.deepEqual({ state: got.state, checked: got.walkthrough!.checked, failed: got.walkthrough!.failed, asks: got.walkthrough!.took.asks }, { state: "done", checked: true, failed: [], asks: 2 });
+  assert.deepEqual(got.walkthrough!.took.firstFailed, ['Stop 1 ("Whole words") names shout, which the facts don\'t have as a piece, a hub or a caller.']);
+  // One that passed first time has nothing to keep of it.
+  r2.commit("greet.ts", louder("!"), "Louder");
+  setStopsRunnerForTests(answering());
+  assert.equal("firstFailed" in (await builtWalkthrough(here)).walkthrough!.took, false);
+});
+
+test("a build can be waited for, and uncommitted edits are counted beside it since they aren't in it", async () => {
+  const r2 = repo(), here = { link: r2.link, path: r2.dir };
+  asks = 0;
+  setStopsRunnerForTests(answering());
+  const done = await builtWalkthrough(here);
+  assert.deepEqual([done.state, done.behind, asks, "uncommitted" in done], ["done", false, 1, false]);
+  assert.equal((await builtWalkthrough(here)).walkthrough!.id, done.walkthrough!.id, "kept: given back as it is");
+  assert.equal(asks, 1);
+  writeFileSync(join(r2.dir, "greet.ts"), louder("?"));
+  writeFileSync(join(r2.dir, "new.ts"), "export const x = 1;\n");
+  const loose = await walkStatus(here);
+  assert.deepEqual([loose.state, loose.behind, loose.uncommitted], ["done", false, 2], "it explains the commit, which hasn't moved");
+  assert.match(walkText(loose), /^2 uncommitted files aren't in it: a walkthrough explains commits\.$/m);
+});
+
+test("a conversation's walkthrough is of a branch its own work made, and its card is kept under one of its runs", async () => {
+  const r2 = repo(), main = r2.dir;
+  const tree = join(realpathSync.native(mkdtempSync(join(tmpdir(), "walkthrough-conv-"))), "tree");
+  dirs.push(join(tree, ".."));
+  r2.git("worktree", "add", "-q", "-b", "side", tree, "main");
+  const turn = (thread: string, expedition: string, more: object = {}) => recordTurn({ thread, expedition, agent: "quartermaster", direct: false, task: "Do it", reply: "Done.", status: "done", ...more });
+  const sentence = (re: RegExp) => (e: any) => e.status === 409 && re.test(e.message);
+
+  // Nothing of its own: a conversation that only talked, one that worked in your checkout as it was, one nobody has heard of.
+  turn("talk", "talk-1");
+  turn("yours", "yours-1", { workspaces: { [r2.link]: { link: r2.link, path: main, branch: "feature" } } });
+  for (const thread of ["talk", "yours", "nobody"]) await assert.rejects(placeOfConversation(thread), sentence(/^There's nothing to walk through here: .* it has made none\.$/), thread);
+
+  // A worktree the camp made for it, with nothing committed yet, is refused by what's wrong with it.
+  turn("made", "made-1", { workspaces: { [r2.link]: { link: r2.link, path: tree, branch: "side", created: true } } });
+  await assert.rejects(placeOfConversation("made"), sentence(/^side has no commits of its own yet, so there's nothing to walk through\.$/));
+  writeFileSync(join(tree, "greet.ts"), louder("."));
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "Stop"], { cwd: tree });
+  assert.deepEqual(await placeOfConversation("made"), { link: r2.link, path: tree });
+  assert.deepEqual(await placeOfConversation("made", r2.link), { link: r2.link, path: tree });
+  await assert.rejects(placeOfConversation("made", "elsewhere"), sentence(/^This conversation made no branch in links\/elsewhere/));
+
+  // A branch its run made commits on outside a worktree of its own (Turn.leftAt) counts too.
+  turn("left", "left-1", { leftAt: [{ link: r2.link, path: main, branch: "feature", tip: r2.git("rev-parse", "HEAD") }] });
+  assert.deepEqual(await placeOfConversation("left"), { link: r2.link, path: main });
+
+  // Its card: under the run named, or its latest; asked for again, it moves, and there's one for a folder.
+  const events: string[] = [];
+  const off = onEvent((e) => { if (e.type === "changed") events.push(e.what); });
+  turn("made", "made-2");
+  const at2 = { link: r2.link, path: tree };
+  assert.deepEqual(keepWalk("made", at2, "side", "made-1"), { ...at2, branch: "side", after: "made-1" });
+  assert.deepEqual(history().conversations.find((c) => c.id === "made")?.walks, [{ ...at2, branch: "side", after: "made-1" }]);
+  assert.deepEqual(keepWalk("made", at2, "side", "someone-elses-run"), { ...at2, branch: "side", after: "made-2" }, "a run that isn't its own: the latest");
+  assert.deepEqual(keepWalk("made", at2, "side"), { ...at2, branch: "side", after: "made-2" });
+  assert.deepEqual(history().conversations.find((c) => c.id === "made")?.walks, [{ ...at2, branch: "side", after: "made-2" }]);
+  assert.equal(keepWalk("nobody", at2, "side"), undefined, "a conversation with no runs has nowhere to put it");
+  off();
+  assert.ok(events.length > 0 && events.every((what) => what === "history"), "the page hears that the conversation's record changed");
+});
+
+test("the terminal's words: the stops in order, what's true of them first, and that a model wrote them last", async () => {
+  const r2 = repo(), here = { link: r2.link, path: r2.dir };
+  setStopsRunnerForTests(answering((told) => oneStop(handlesIn(told), { words: "greet() now calls shout()." })));
+  const unchecked = await builtWalkthrough(here);
+  const head = r2.git("rev-parse", "HEAD");
+  assert.equal(walkText(unchecked), [
+    "Greetings in full",
+    `feature at ${head.slice(0, 10)} · 1 stop · 1 file, +2 −2`,
+    "Unchecked: the stops didn't pass the check against the diff.",
+    '  - Stop 1 ("Whole words") names shout, which the facts don\'t have as a piece, a hub or a caller.',
+    "",
+    "1. Whole words",
+    "greet() now calls shout().",
+    "Say: Both greetings are whole words now.",
+    "Check yourself: What does greet() say first?",
+    "  Hello.",
+    "",
+    `A model's reading of the diff (${unchecked.walkthrough!.took.model}): the names are checked against the change, the sentences aren't.`,
+  ].join("\n"));
+  const now = r2.commit("greet.ts", louder("!"), "Louder");
+  assert.match(walkText(await walkStatus(here)), new RegExp(`^Behind: the branch is at ${now.slice(0, 10)} now, and this explains ${head.slice(0, 10)}\\.$`, "m"));
+  setStopsRunnerForTests(async () => { throw new Error("The model's turn ended in an error."); });
+  assert.equal(walkText({ state: "failed", branch: "feature", head: now, behind: false, error: "It broke." }), "The walkthrough of feature wasn't built: It broke.");
+  assert.equal(walkText({ state: "none", branch: "feature", head: now, behind: false }), "No walkthrough of feature is kept.");
 });

@@ -28,6 +28,7 @@ import { badgesText } from "./services/crew/crewbadges.service.js";
 import { describeJobs } from "./services/jobs/jobs.service.js";
 import { weekReport } from "./services/reports/weekly.service.js";
 import { studyPullRequests, weeklyStudy } from "./services/projects/prstudy.service.js";
+import { builtWalkthrough, placeOfConversation, walkStatus, walkText } from "./services/walkthrough/walkthrough.service.js";
 import { isPaused, pause, pausedNote, resume } from "./stores/pause.store.js";
 import { continuationPrompt, decide, judgeGoal, roundsFrom, runEndsGoal, type Goal } from "./services/run/goals.service.js";
 import { wikiIndex } from "./services/memory/wiki.service.js";
@@ -159,6 +160,18 @@ const CLI: Handlers<"cli"> = {
       console.log("🏹 Reading the review comments on the merged pull requests…");
       console.log(`🏹 ${(await studyPullRequests(inProject)).says}\nApprove or dismiss them under Memory on the page.`);
     } catch (e: any) { console.log(`Couldn't study the pull requests: ${e.message}`); }
+  },
+  // /walkthrough [folder]: the branch the last conversation's work is on, explained as stops. Built
+  // now when its commit has none kept (a model turn, waited for here), else read back as it is.
+  walkthrough: async (arg) => {
+    const thread = threadFor(lastId)?.thread;
+    if (!thread) return console.log("There's nothing to walk through yet in this session: a walkthrough explains a branch a conversation's work made.");
+    try {
+      const at = await placeOfConversation(thread, arg.trim().replace(/^links\//, "").replace(/\/$/, "") || undefined);
+      const now = await walkStatus(at);
+      if (now.state !== "done" && now.state !== "unchecked" || now.behind) console.log(`🧭 Reading ${now.branch} and writing its stops…`);
+      console.log(`\n🧭 ${walkText(await builtWalkthrough(at))}`);
+    } catch (e: any) { console.log(e.message); }
   },
   // /adhd [on | off]: ADHD-style replies (config/replystyle.ts); on its own it switches them over.
   adhd: (arg) => {

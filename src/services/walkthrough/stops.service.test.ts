@@ -246,6 +246,7 @@ test("stops that pass are kept as checked, after one ask", async () => {
   assert.equal(asked[0].task, "Write the stops for this change.");
   assert.deepEqual({ checked: built.checked, failed: built.failed, asks: built.asks, model: built.model, usage: built.usage, costUsd: built.costUsd },
     { checked: true, failed: [], asks: 1, model: "claude-haiku-5-5", usage, costUsd: 0.01 });
+  assert.equal(built.firstFailed, undefined, "nothing failed, so nothing is kept of it");
   assert.equal(built.stops.stops.length, 2);
   assert.deepEqual(built.stops.notInStop.map((n) => n.file), ["package-lock.json"]);
 });
@@ -262,6 +263,11 @@ test("stops that fail are asked for once more, with what failed and the answer t
   assert.match(tasks[1], /- 1 edit in ui\/scenes\/tower\.tsx is in no stop, and the file isn't on the notInStop list: \[e6\]\./);
   assert.match(tasks[1], /Your answer was:\nHere it is\./);
   assert.deepEqual({ checked: built.checked, failed: built.failed, asks: built.asks }, { checked: true, failed: [], asks: 2 });
+  // What the first answer failed on is kept although the second passed, in the page's words (no handles).
+  assert.equal(built.firstFailed?.length, 2);
+  assert.match(built.firstFailed![0], /^The edit .+ \(line \d+\) is in 2 stops \(1 and 2\): an edit is in one\.$/);
+  assert.match(built.firstFailed![1], /^1 edit in ui\/scenes\/tower\.tsx is in no stop/);
+  assert.doesNotMatch(built.firstFailed!.join(" "), /\[e\d+\]/);
   assert.deepEqual(built.usage, { input: 18000, output: 1400, cacheRead: 0, cacheWrite: 0 }, "both asks are counted");
   assert.equal(built.costUsd, 0.02);
 });
@@ -279,6 +285,7 @@ test("stops that fail twice are kept as they came, unchecked, with what failed i
     'Stop 2 ("Ending at once") names 1 edit the facts don\'t have: e40.',
     `1 edit in ${TOWER} is in no stop, and the file isn't on the notInStop list: ${TOWER}#TowerScene (line 30).`,
   ]);
+  assert.deepEqual(built.firstFailed, built.failed, "the first answer failed on the same things");
   assert.equal(built.stops.stops[0].script, "The catapult holds its level.", "the words are kept as they came");
   assert.ok(!built.stops.stops[1].edits.includes("e40"), "an edit that isn't there isn't kept");
 });

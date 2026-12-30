@@ -43,6 +43,18 @@ test("each surface gets its own commands, with its own args and descriptions", (
   for (const c of commandsOn("ui", { hidden: true })) assert.ok(c.brief && c.brief.length <= 28, `/${c.name} has a brief of a few words`);
 });
 
+test("/walkthrough is on the terminal and the page, runs beside a run, and is offered in both", () => {
+  const def = COMMAND_REGISTRY.find((c) => c.name === "walkthrough")!;
+  assert.deepEqual([...def.surfaces], ["cli", "ui"]);
+  assert.equal(def.busy, "dispatch", "it's built beside whatever is running");
+  assert.equal(def.args, "[folder]", "the folder is optional: without one it's the conversation's own branch");
+  assert.ok(commandsOn("ui").some((c) => c.name === "walkthrough" && !c.hidden && c.brief), "the / menu and the palette list it");
+  assert.ok(commandsOn("cli").some((c) => c.name === "walkthrough"));
+  assert.ok(!commandsOn("gateway").some((c) => c.name === "walkthrough"));
+  assert.deepEqual(pick(parseSlash("/walkthrough web", "cli")), { name: "walkthrough", arg: "web" });
+  assert.equal(usageProblem(findCommand("walkthrough", "cli")!, ""), null, "typed alone it's the conversation's own branch");
+});
+
 test("a typed line: a command, an alias, something mistyped, or not a command at all", () => {
   assert.deepEqual(pick(parseSlash("/good  nice work ", "cli")), { name: "good", arg: "nice work" });
   assert.deepEqual(pick(parseSlash("/projects", "cli")), { name: "project", arg: "" }); // an alias
