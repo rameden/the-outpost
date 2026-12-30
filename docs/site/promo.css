@@ -4,11 +4,13 @@
 /* ---------- The opening act: the film, pinned to the screen while the scroll plays it ----------
    The section is tall and its pin stays on screen under the top bar; docs/site/film.ts says where
    the film's 16:9 stage sits in the pin (--sx, --sy, --sw, --sh), sets the film's time from the
-   scroll and writes its captions. Without the script, or for a reader who asks for less motion, the
-   section is one screen: the words over the film standing still. The film is drawn in its own
-   colours, so its edges fade into the page's. */
+   scroll and writes its captions. The section is tall only once those captions are in the page,
+   which is the film having said it's ready: without the script, with a film that never loads, or
+   for a reader who asks for less motion (no captions are written then), the section is one screen:
+   the words over the film standing still. The film is drawn in its own colours, so its edges fade
+   into the page's. */
 .film { position: relative; }
-html.js .film { height: 1000vh; }
+html.js .film:has(.cap) { height: 1000vh; }
 .pin { position: sticky; top: 60px; height: calc(100vh - 60px); height: calc(100svh - 60px); overflow: hidden; --sx: 0px; --sy: 0px; --sw: 100%; --sh: 100%; }
 .stage { position: absolute; left: var(--sx); top: var(--sy); width: var(--sw); height: var(--sh);
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent), linear-gradient(transparent, #000 6%, #000 94%, transparent); -webkit-mask-composite: source-in;
@@ -43,7 +45,7 @@ html.js .film { height: 1000vh; }
 .played { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; }
 html:not(.js) .skip, html:not(.js) .played { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  html.js .film { height: auto; }
+  html.js .film:has(.cap) { height: auto; }
   .skip, .played { display: none; }
 }
 
