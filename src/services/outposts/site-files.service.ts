@@ -1,12 +1,14 @@
 // The files the Tour and the Promo page load from beside them (scripts/site-build.ts writes the
-// links): the cuts of the Outpost faces the pages are set in, and their screenshots. An outpost
-// serves the Tour at /splash, so these are /fonts/<name>.woff2 and /shots/<name>.webp, the same
-// places the public site keeps them beside its pages.
+// links): the cuts of the Outpost faces the pages are set in, their screenshots, and the films the
+// Tour plays in a frame. An outpost serves the Tour at /splash, so these are /fonts/<name>.woff2,
+// /shots/<name>.webp and /films/<name>.html, the same places the public site keeps them beside
+// its pages.
 //
 // They are the repo's own files, the same for everyone, so they need no key, as the Tour needs
 // none. That is also why the list is this short: nothing a user wrote, nothing of any camp/, and
 // nothing that isn't named here. A font is one of SITE_FONTS and nothing else in the fonts folder;
-// a picture is a .webp directly in docs/shots whose name is small letters, figures and hyphens.
+// a picture is a .webp directly in docs/shots whose name is small letters, figures and hyphens; a
+// film is one of SITE_FILMS and nothing else in docs/films.
 // The name is taken as it stands in the address, never decoded and never joined to a folder until
 // it has passed, so there is no path to climb out with.
 
@@ -16,6 +18,7 @@ import { CODE_ROOT } from "../../config/paths.js";
 
 export const SITE_FONTS_DIR = join(CODE_ROOT, "ui", "src", "styles", "fonts");
 export const SITE_SHOTS_DIR = join(CODE_ROOT, "docs", "shots");
+export const SITE_FILMS_DIR = join(CODE_ROOT, "docs", "films");
 
 // The cuts the pages use (FACES in scripts/site-build/facts.ts, which the build holds to this
 // list): four of the app's eleven. A page that needs a fifth adds it in both places.
@@ -29,23 +32,51 @@ export const SITE_FONTS: readonly string[] = [
 // A screenshot's name: plan-light.webp, chart-dark.webp.
 export const SITE_SHOT = /^[a-z0-9]+(?:-[a-z0-9]+)*\.webp$/;
 
+// The films: each a page of its own in docs/films, drawn by the script it carries. Every one there
+// is named here, and the test holds the list to the folder: a film added to docs/films is served
+// once it's on this list, and nothing else in that folder ever is.
+export const SITE_FILMS: readonly string[] = [
+  "constellation.html",
+  "ground-to-sky.html",
+  "night-shift.html",
+  "one-ticket.html",
+  "stars-to-mark.html",
+  "three-audit-findings.html",
+  "trail-map.html",
+  "whole-sky.html",
+];
+
+// The policy a film is served under. A film is one file that draws itself: its own inline style
+// and script run, and it loads nothing, from the outpost or from anywhere else (no font, no
+// picture, no request its script could make; the fonts a film links from another host are
+// refused, and it is set in the faces it falls back to). It has no forms and frames nothing. And
+// only a page of the outpost that serves it may put it in a frame: the Tour (/splash), whose own
+// policy lets it frame the outpost's address and nothing else (SPLASH_CSP, ui-files.service.ts).
+export const SITE_FILM_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
 // These keep their names when what's in them changes (a screenshot taken again is still
 // plan-light.webp), so unlike the page's built files (ASSET_CACHE) they aren't kept for good: a
 // day, as the public site keeps its own.
 export const SITE_FILE_CACHE = "public, max-age=86400";
 
-type Folders = { fonts: string; shots: string };
+type Folders = { fonts: string; shots: string; films: string };
+const KINDS = {
+  fonts: { type: "font/woff2", named: (name: string) => SITE_FONTS.includes(name) },
+  shots: { type: "image/webp", named: (name: string) => SITE_SHOT.test(name) },
+  films: { type: "text/html; charset=utf-8", named: (name: string) => SITE_FILMS.includes(name), policy: SITE_FILM_CSP },
+} as const;
 
-// One of those files, by request path ("/shots/plan-light.webp"), or null for anything else.
-export function siteFile(pathname: string, folders: Folders = { fonts: SITE_FONTS_DIR, shots: SITE_SHOTS_DIR }): { type: string; body: Buffer } | null {
-  const asked = /^\/(fonts|shots)\/([^/\\]+)$/.exec(pathname);
+// One of those files, by request path ("/shots/plan-light.webp"), or null for anything else. A
+// film comes with the policy it has to be served under.
+export function siteFile(pathname: string, folders: Folders = { fonts: SITE_FONTS_DIR, shots: SITE_SHOTS_DIR, films: SITE_FILMS_DIR }): { type: string; body: Buffer; policy?: string } | null {
+  const asked = /^\/(fonts|shots|films)\/([^/\\]+)$/.exec(pathname);
   if (!asked) return null;
-  const [, folder, name] = asked;
-  const font = folder === "fonts";
-  if (font ? !SITE_FONTS.includes(name) : !SITE_SHOT.test(name)) return null;
-  const file = join(font ? folders.fonts : folders.shots, name);
+  const folder = asked[1] as keyof typeof KINDS, name = asked[2], kind = KINDS[folder];
+  if (!kind.named(name)) return null;
+  const file = join(folders[folder], name);
   try {
     if (!lstatSync(file).isFile()) return null; // a real file, not a link to one somewhere else
-    return { type: font ? "font/woff2" : "image/webp", body: readFileSync(file) };
+    return { type: kind.type, body: readFileSync(file), ...("policy" in kind ? { policy: kind.policy } : {}) };
   } catch { return null; }
 }

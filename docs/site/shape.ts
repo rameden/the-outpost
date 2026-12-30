@@ -48,19 +48,44 @@ export type Stop = {
   more: Link;
 };
 
+// A step of the run that chapter 1 walks through: what you do or see there in a word or two, a line
+// or two on what is happening, and the picture of it. The frame draws the steps as a list, every one
+// with its words and its picture, which is how the page reads without its script; with it
+// (stepper.ts) one picture shows at a time, picked by its heading, Back and Next or the arrow keys.
+export type Step = { title: string; line: string; picture: Picture };
+
+// A film the Tour plays where it stands: one of docs/films, shown as a still under a Play button
+// until the reader presses it. Then the page frames the film's own file with ?embed (reel.ts), from
+// the folder beside it, which an outpost serves at /films/ by name
+// (src/services/outposts/site-files.service.ts: a film has to be on its list). Without the script
+// the button is a link to the film's own page. The page links the file and carries none of it.
+// With less motion asked for nothing is different here: nothing moves until Play is pressed, and
+// then the film itself stands still until its own Play is.
+export type Reel = {
+  file: string;                // "whole-sky.html"
+  title: string;               // its name: over its line, and the frame's title
+  length: string;              // how long it runs, beside Play: "1:26"
+  still: { shot: string; only?: "light" | "dark" };   // the picture that stands for it: a screenshot of the film in docs/shots
+  said: string;                // what the film shows, for a reader who can't see it: the still's alt text, not counted as the page's words
+  line: string;                // a sentence under it, for everyone
+};
+
 // A piece the frame draws itself, from the code: the seven crew cards with the pack picker, or the
 // install steps (install.ts).
 export type Piece = "crew" | "install";
 
-// A chapter of the Tour. One that isn't written yet has an outline in place of stops: what it will cover.
+// A chapter of the Tour: its heading, then whichever of these it has, in this order. One that isn't
+// written yet has an outline in place of stops: what it will cover.
 export type Chapter = {
   id: string;                  // its address on the page: #crew
   title: string;
   lede: string;
+  steps?: Step[];              // the run, stepped through: the page's one interactive piece
   piece?: Piece;
   stops: Stop[];
   outline?: { title: string; line: string }[];
   close?: { text: string; more?: Link };   // a line under the chapter
+  film?: Reel;                 // a film that closes it
 };
 
 export type Tour = {
@@ -72,7 +97,7 @@ export type Tour = {
   foot: string;
 };
 
-// The Promo page's opening act: a film kept in docs/films, which the page frames with ?embed, pins
+// The Promo page's opening act (the Tour's films are a Reel, above): a film kept in docs/films, which the page frames with ?embed, pins
 // to the screen and plays with the scroll (docs/site/film.ts), with the section's own heading, lede
 // and buttons over its first frame. The page links the file and carries none of it; the build fails
 // on a name that isn't in docs/films.

@@ -127,17 +127,25 @@ test("the tour is the repo's docs page, under a policy that reaches nothing of t
     }
   }
   assert.equal(splashPage(join(dist, "missing.html")), null);
-  // The one thing it may ask the outpost for is a font or a picture (/fonts/ and /shots/, which
-  // answer with nothing else: site-files.service.ts). No script or style from anywhere, no request
-  // its script could make, and no font written into the page.
+  // What it may ask the outpost for is a font or a picture (/fonts/ and /shots/, which answer with
+  // nothing else: site-files.service.ts), and a film to put in a frame (/films/, the same service).
+  // No script or style from anywhere, no request its script could make, and no font written into the page.
   const policy = new Map(SPLASH_CSP.split("; ").map((d) => d.split(" ")).map(([name, ...sources]) => [name, sources]));
-  assert.deepEqual([...policy.keys()], ["default-src", "script-src", "style-src", "font-src", "img-src", "base-uri", "form-action", "frame-ancestors"]);
-  assert.deepEqual([...policy].filter(([, sources]) => sources.includes("'self'")).map(([name]) => name), ["font-src", "img-src"], "the outpost's own address for fonts and pictures, and for nothing else");
+  assert.deepEqual([...policy.keys()], ["default-src", "script-src", "style-src", "font-src", "img-src", "frame-src", "base-uri", "form-action", "frame-ancestors"]);
+  assert.deepEqual([...policy].filter(([, sources]) => sources.includes("'self'")).map(([name]) => name), ["font-src", "img-src", "frame-src"], "the outpost's own address for fonts, pictures and a frame, and for nothing else");
   assert.deepEqual(policy.get("font-src"), ["'self'", "https://fonts.gstatic.com"]);
   assert.deepEqual(policy.get("img-src"), ["'self'", "data:"]);
   assert.deepEqual(policy.get("script-src"), ["'unsafe-inline'"]);
   assert.deepEqual(policy.get("style-src"), ["'unsafe-inline'", "https://fonts.googleapis.com"]);
-  assert.doesNotMatch(SPLASH_CSP, /connect-src|frame-src|media-src|object-src|worker-src|unsafe-eval|\*/, "no requests back to the camp");
+  // frame-src 'self' and nothing more: the rebuilt Tour plays a film in a frame, and a film is a
+  // page of its own that the outpost serves beside it (/films/<name>.html). Only the outpost's own
+  // address may be framed, so no page from anywhere else; and of the outpost's own pages only a
+  // film agrees to it, since each of the others answers frame-ancestors 'none' (the app's page,
+  // the Tour itself and the Parts Catalog), which the browser holds whatever this policy allows.
+  // What a film may do once framed is its own policy's business (SITE_FILM_CSP): nothing but draw.
+  assert.deepEqual(policy.get("frame-src"), ["'self'"]);
+  for (const other of [UI_CSP, SPLASH_CSP, PARTS_CSP]) assert.match(other, /frame-ancestors 'none'$/, "no other page of the outpost can be put in that frame");
+  assert.doesNotMatch(SPLASH_CSP, /connect-src|media-src|object-src|worker-src|child-src|unsafe-eval|\*/, "no requests back to the camp");
   // The old Tour, which is still the one served, asks for nothing the policy has stopped allowing:
   // its stylesheet and fonts are Google's, its pictures are in the page, and it links nothing else.
   for (const [, href] of page.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]*)"/g)) assert.match(href, /^https:\/\/fonts\.googleapis\.com\//);

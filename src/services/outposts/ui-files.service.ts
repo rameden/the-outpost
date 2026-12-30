@@ -47,13 +47,18 @@ export const UI_NOT_BUILT = uiNotBuilt();
 // fonts and pictures ('self', which the rebuilt Tour in docs/next/ loads from /fonts/ and /shots/:
 // site-files.service.ts, the only things those two addresses answer with). A picture may also be
 // written into the page as data, as the old Tour's are; a font may not. Google's font hosts are
-// there for the old Tour and go when it does. Nothing else: no script or style from anywhere, no
-// fetch (with no connect-src, default-src 'none' holds), no forms, no frames. So the page can ask
-// the outpost that serves it for a font or a picture, and can ask nobody else for anything.
+// there for the old Tour and go when it does. And it may put a page of the same outpost in a frame
+// (frame-src 'self'): the rebuilt Tour plays a film that way, docs/films/<name>.html at /films/,
+// which is served under a policy of its own that loads nothing (SITE_FILM_CSP, site-files.service.ts).
+// Any other page of the outpost refuses to be framed (frame-ancestors 'none' on the app's page, this
+// one and the Parts Catalog), and a page anywhere else isn't 'self'. Nothing else: no script or
+// style from anywhere, no fetch (with no connect-src, default-src 'none' holds), no forms. So the
+// page can ask the outpost that serves it for a font, a picture or a film, and can ask nobody else
+// for anything.
 export const SPLASH_FILE = join(CODE_ROOT, "docs", "index.html");
 
 export const SPLASH_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export function splashPage(file = SPLASH_FILE): string | null {
   return existsSync(file) ? readFileSync(file, "utf8") : null;

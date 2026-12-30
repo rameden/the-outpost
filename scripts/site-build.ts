@@ -1,15 +1,16 @@
 // Writes the Tour and the Promo page, each as one file, from docs/site/: what the pages say (tour.ts,
 // promo.ts, a file per chapter in chapters/, crew.ts, install.ts), one stylesheet (site.css) and one
-// script (site.ts), and what only one page has (ONLY below: tour.css with dressing.ts, and promo.css
-// with film.ts, the Promo page's opening film). The frame round the words is
+// script (site.ts), and what only one page has (ONLY below: tour.css with stepper.ts, reel.ts and
+// dressing.ts, and promo.css with film.ts, the Promo page's opening film). The frame round the words is
 // scripts/site-build/frame.ts, and every fact a page shows (the crew, the packs' names, the marks,
 // the colours, the fonts) is read from the code as it builds (scripts/site-build/facts.ts). The
 // built files are never edited by hand.
 //
 // A page has its words, styles, marks and script in it. Its fonts and its screenshots it links, as
 // files beside it (FONTS_AT, SHOTS_AT below): ui/src/styles/fonts and docs/shots, which an outpost
-// serves at /fonts/ and /shots/ and the public site keeps beside its pages. The Promo page also
-// frames its film from docs/films (FILMS_AT), which the public site keeps at /films/.
+// serves at /fonts/ and /shots/ and the public site keeps beside its pages. A film is framed from
+// docs/films (FILMS_AT), which an outpost serves at /films/ and the public site keeps there: the
+// Promo page opens on one, and the Tour frames one when its Play is pressed.
 //
 //   npm run site:build              write docs/next/tour.html and docs/next/promo.html
 //   npm run site:build -- --check   say whether those two are in step with their source, and change nothing
@@ -50,10 +51,12 @@ const beside = (folder: string) => `${[relative(OUT, "docs"), folder].filter(Boo
 export const FONTS_AT = beside("fonts"), SHOTS_AT = beside("shots"), FILMS_AT = beside("films");
 
 // What only one of the pages has, added after what both have: its own rules after site.css, and its
-// own script after site.ts. Neither page carries the other's.
-const ONLY: Record<PageId, { css: string; js?: string }> = {
-  tour: { css: "docs/site/tour.css", js: "docs/site/dressing.ts" },
-  promo: { css: "docs/site/promo.css", js: "docs/site/film.ts" },
+// own scripts after site.ts, each bundled by itself. Neither page carries the other's.
+// (The Tour's: the run stepped through, a film played where it stands, then the outpost's name and
+// pack, the pack picker and the rail.)
+const ONLY: Record<PageId, { css: string; js: string[] }> = {
+  tour: { css: "docs/site/tour.css", js: ["docs/site/stepper.ts", "docs/site/reel.ts", "docs/site/dressing.ts"] },
+  promo: { css: "docs/site/promo.css", js: ["docs/site/film.ts"] },
 };
 
 // The budgets. The plan the pages were rebuilt to (12/29/2026) gave each page a job and a size: the
@@ -64,7 +67,16 @@ const ONLY: Record<PageId, { css: string; js?: string }> = {
 //   bytes        the built file alone: its words, styles and script, and in the Tour every pack's
 //                marks, names and words (about 23,000). Not its fonts, its pictures or the Promo
 //                page's film, which are files beside it. The Tour's was set at about a tenth over
-//                what it was when the fonts came out of it (62,000).
+//                what it was when the fonts came out of it (62,000). Raised to 82,000 on
+//                12/29/2026, when chapters 1 to 4 were written whole (80,400, from 61,200). The
+//                19,200 bought the run's five steps and the film's still and Play button in
+//                chapter 1, as markup (5,800); chapters 3 and 4 written, six stops where two
+//                outlines were (6,900), and chapter 2's two pictures (1,100): of all that, 8,400
+//                is the fourteen pictures' own markup, two files and their words each; the rules
+//                for the steps and the film (2,850); and stepper.ts and reel.ts (2,600). What
+//                came out first: a film's description is said once on its still, not on each
+//                side of it (640). Chapters 5 to 9 are still outlines; written, they'll want
+//                about 13,000 more, and get them when they are.
 //                The Promo page's was 32,000 for a page of five headings (28,900). Raised to 35,000
 //                on 12/29/2026, when the page was written whole (33,700). First what only the Tour
 //                uses came out of it, its rules and the script that dresses it (7,200 bytes: each
@@ -73,8 +85,16 @@ const ONLY: Record<PageId, { css: string; js?: string }> = {
 //                (3,800), their rules (4,400 more than the outline's), docs/site/film.ts, which
 //                plays the film with the scroll and sets its captions (3,200), and the tags a
 //                shared link unfolds from (700).
-//   pictures     how many places the page shows a screenshot: one a stop in the Tour, and in the
-//                Promo page one over the four beats and one for each of the three reasons.
+//   pictures     how many places the page shows a screenshot. In the Tour: one a stop (24), one for
+//                each step of the run in chapter 1 (5), and a still for each of its two films, the
+//                whole sky in chapter 1 and the constellation in chapter 5 (2). It was 24, a picture
+//                a stop, until chapter 1 was written (12/29/2026): the run's steps and a film's
+//                still are pictures too, and no stop gave one up for them. A reader loads each as
+//                they come to it, and of the run's five only the step that's showing.
+//                In the Promo page: one over the four beats and one for each of the three reasons.
+//   steps, stepWords
+//                the run stepped through in chapter 1: five steps at most in a chapter, each a
+//                heading and a line or two. Their words count toward the chapter's and the page's.
 //   stops        in the Promo page, the reasons you'd want an outpost: three, each inside stopWords,
 //                with no more short lines than `bullets`.
 //   pictureBytes one screenshot's file. A page loads each as the reader comes to it, so this is
@@ -89,10 +109,10 @@ const ONLY: Record<PageId, { css: string; js?: string }> = {
 // limit moves; one more picture than the budget takes another's place.
 const PICTURE_BYTES = 150_000;
 export const BUDGET = {
-  tour: { words: 2_500, bytes: 68_000, parts: 9, stops: 24, chapterWords: 320, chapterStops: 4, stopWords: 90, bullets: 3, pictures: 24, pictureBytes: PICTURE_BYTES },
-  promo: { words: 550, bytes: 35_000, parts: 5, stops: 3, chapterWords: 320, chapterStops: 3, stopWords: 70, bullets: 4, pictures: 4, pictureBytes: PICTURE_BYTES },
+  tour: { words: 2_500, bytes: 82_000, parts: 9, stops: 24, chapterWords: 320, chapterStops: 4, stopWords: 90, bullets: 3, steps: 5, stepWords: 40, pictures: 31, pictureBytes: PICTURE_BYTES },
+  promo: { words: 550, bytes: 35_000, parts: 5, stops: 3, chapterWords: 320, chapterStops: 3, stopWords: 70, bullets: 4, steps: 0, stepWords: 0, pictures: 4, pictureBytes: PICTURE_BYTES },
 } as const satisfies Record<PageId, Budget>;
-export type Budget = { words: number; bytes: number; parts: number; stops: number; chapterWords: number; chapterStops: number; stopWords: number; bullets: number; pictures: number; pictureBytes: number };
+export type Budget = { words: number; bytes: number; parts: number; stops: number; chapterWords: number; chapterStops: number; stopWords: number; bullets: number; steps: number; stepWords: number; pictures: number; pictureBytes: number };
 
 // What's over, in words a writer can act on. Nothing over: an empty list.
 export function over(page: PageId, measure: Measure, bytes: number, budget: Budget = BUDGET[page]): string[] {
@@ -110,6 +130,8 @@ export function over(page: PageId, measure: Measure, bytes: number, budget: Budg
       say(`The ${stop} "${s.title}" (${p.id}) is`, s.words, budget.stopWords, "words");
       say(`The ${stop} "${s.title}" (${p.id}) has`, s.bullets, budget.bullets, lines);
     }
+    say(`The ${part} "${p.id}" has`, p.steps?.length ?? 0, budget.steps, "steps");
+    for (const s of p.steps ?? []) say(`The step "${s.title}" (${p.id}) is`, s.words, budget.stepWords, "words");
   }
   say(`${name} has`, measure.pictures.length, budget.pictures, "pictures");
   for (const [file, size] of new Map(measure.pictures.flatMap((p) => p.files).map((f) => [f.name, f.bytes]))) say(`The picture docs/shots/${file} is`, size, budget.pictureBytes, "bytes");
@@ -141,7 +163,7 @@ const scripts = new Map<string, Promise<string>>();
 const bundled = (file: string) => scripts.get(file) ?? scripts.set(file, bundle({
   entryPoints: [join(ROOT, file)], bundle: true, write: false, minify: true, format: "iife", target: "es2022", legalComments: "none", logLevel: "silent",
 }).then((out) => out.outputFiles[0].text.trim())).get(file)!;
-const pageScript = async (id: PageId) => (await Promise.all(["docs/site/site.ts", ...(ONLY[id].js ? [ONLY[id].js!] : [])].map(bundled))).join("\n");
+const pageScript = async (id: PageId) => (await Promise.all(["docs/site/site.ts", ...ONLY[id].js].map(bundled))).join("\n");
 // A page's stylesheet: what both have, then its own, with the app's colours and fonts written in.
 export const sheetOf = (id: PageId) => ["docs/site/site.css", ONLY[id].css].map((file) => readFileSync(join(ROOT, file), "utf8").trim()).join("\n\n");
 const pageSheet = async (id: PageId, f: Facts) => (await transform(f.css(sheetOf(id), FONTS_AT), { loader: "css", minify: true })).code.trim();

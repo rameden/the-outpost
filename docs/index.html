@@ -3928,6 +3928,25 @@ function frame(now) {
 setPlaying(playing); render(0); sync();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => render(t));
 (dead || (raf = requestAnimationFrame(frame)));
+// ---- embedded ----
+// With ?embed in its address (the Tour frames it so, once Play is pressed there) the film fills its window: the stage over its
+// transport bar, with no heading, chapter list or note of its own. Nothing in the film itself changes. It tells the page that
+// frames it { film: 'ready' }, and takes { film: 'theme', theme } to follow that page's light or dark and { film: 'seek', t } to stand at a time.
+// (Only as a page of its own, which is where it has its chapter list: copied into the old Tour, the address is the Tour's, not the film's.)
+if (chipsOl && /[?&]embed(?:[&=]|$)/.test(location.search)) {
+  const st = document.createElement('style');
+  st.textContent = 'html, body { height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .controls { padding: 8px 12px; border-top: 1px solid var(--border); }';
+  document.head.appendChild(st);
+  const hello = () => parent.postMessage({ film: 'ready', dur: DUR }, '*');
+  addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== parent || !m || typeof m !== 'object') return;
+    if (m.film === 'hello') hello();
+    else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, DUR - .001); render(t); sync(); }
+    else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
+  });
+  hello();
+}
 // the page says when this film can be seen: it only runs then; stop() ends it for good
 return { show: v => { shown = !!v; }, stop: () => { dead = true; cancelAnimationFrame(raf); cleanups.forEach(c => c()); } };
 },

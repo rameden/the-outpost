@@ -1,13 +1,16 @@
 // The frame of the Tour and the Promo page: the html round what docs/site/ says. A page is one file
 // with its stylesheet, its marks and its script in it, and two kinds of file beside it that it
 // links: its fonts and its screenshots. That is all the policy an outpost serves the Tour under
-// lets it ask for (SPLASH_CSP, src/services/outposts/ui-files.service.ts). The Promo page, which
-// no outpost serves, also frames one film from the folder beside it (docs/films).
+// lets it ask for (SPLASH_CSP, src/services/outposts/ui-files.service.ts), with one more: a film
+// from the folder beside it (docs/films), put in a frame. The Tour frames one when its Play is
+// pressed (the frame is made by reel.ts, so the built page has none in it); the Promo page, which
+// no outpost serves, opens on one.
 // The classes here are docs/site/site.css's, with tour.css's or promo.css's; what the page then
-// does is docs/site/site.ts, and on the Promo page film.ts.
+// does is docs/site/site.ts, with stepper.ts, reel.ts and dressing.ts on the Tour and film.ts on
+// the Promo page.
 import { fill, many } from "../../src/services/crew/wordfill.service.ts";
 import { counted, named } from "../../docs/site/said.ts";
-import type { Chapter, CrewLines, Film, Install, Link, Picture, Promo, Reason, Section, Stop, Tour } from "../../docs/site/shape.ts";
+import type { Chapter, CrewLines, Film, Install, Link, Picture, Promo, Reason, Reel, Section, Step, Stop, Tour } from "../../docs/site/shape.ts";
 import type { Facts } from "./facts.ts";
 
 export const REPO = "https://github.com/rameden/the-outpost";
@@ -18,7 +21,7 @@ export type Content = { tour: Tour; promo: Promo; crew: CrewLines; pickerNote: s
 // shows a screenshot, with the file or two it loads there (light and dark).
 export type Measure = {
   words: number;
-  parts: { id: string; words: number; stub: boolean; stops: { title: string; words: number; bullets: number }[] }[];
+  parts: { id: string; words: number; stub: boolean; stops: { title: string; words: number; bullets: number }[]; steps?: { title: string; words: number }[] }[];
   pictures: { shot: string; files: { name: string; bytes: number }[] }[];
 };
 // What a page links beside it: the folders its screenshots and its film are in, as the page would
@@ -32,6 +35,9 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export const textOf = (html: string) => html.replace(/<(svg|script|style|button)\b[^]*?<\/\1>/g, " ").replace(/<(div|span) class="(?:todo-shot|tag)">[^]*?<\/\1>/g, " ")
   .replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 export const wordsIn = (html: string) => (textOf(html).match(/\S*[\p{L}\p{N}]\S*/gu) ?? []).length;
+
+// Marked-up words as an attribute's: the tags gone and nothing put where they were.
+const plain = (html: string) => textOf(html.replace(/<\/?span\b[^>]*>/g, ""));
 
 const alt = (names: string[]) => names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).sort((a, b) => b.length - a.length).join("|");
 
@@ -118,17 +124,54 @@ const mark = (f: Facts, id: string, dressed: boolean) =>
 // page keeps its shape while one loads) and loaded when the reader comes to it. With a light and a
 // dark side, both are in the page and site.css shows the one for the side the page is on; the
 // other isn't drawn, so it isn't loaded until the reader switches.
-function picture(f: Facts, s: Scribe, p: Picture, where: string, shotsAt: string): string {
-  if ("todo" in p) return `<div class="todo-shot"><span>Screenshot to take:</span><span>${esc(p.todo)}</span></div>`;
+// A screenshot's <img>s (one, or a light and a dark), counted as one of the page's pictures.
+// (alt "": the picture's words are said once on what holds its two sides, as a film's still's are.)
+function shown(f: Facts, s: Scribe, p: { shot: string; alt: string; only?: "light" | "dark" }, where: string, shotsAt: string): string {
   const sides = (p.only ? [p.only] : ["light", "dark"] as const).map((side) => ({ side, shot: f.shot(p.shot, side) }));
   const missing = sides.filter((x) => !x.shot).map((x) => `${p.shot}-${x.side}.webp`);
   if (missing.length) { s.problems.push(`${where}: docs/shots has no ${missing.join(" or ")} (a screenshot's name is small letters, figures and hyphens, and it's a WebP).`); return ""; }
   const shots = sides.map((x) => ({ side: x.side, ...x.shot! }));
   if (shots.some((x) => x.width !== shots[0].width || x.height !== shots[0].height)) s.problems.push(`${where}: ${shots.map((x) => `${x.file} is ${x.width} by ${x.height}`).join(" and ")}. A picture's two sides have to be the same size.`);
-  if (p.alt.length < 20) s.problems.push(`${where}: the picture's alt text should say what it shows.`);
+  if (p.alt && p.alt.length < 20) s.problems.push(`${where}: the picture's alt text should say what it shows.`);
   s.pictures.push({ shot: p.shot, files: shots.map((x) => ({ name: x.file, bytes: x.bytes })) });
   const img = (x: (typeof shots)[number], cls = "") => `<img${cls ? ` class="${cls}"` : ""} src="${esc(shotsAt + x.file)}" alt="${esc(p.alt)}" width="${x.width}" height="${x.height}" loading="lazy" decoding="async">`;
-  return `<figure class="shot"><div class="chrome"><i></i><i></i><i></i></div>${p.only ? img(shots[0]) : shots.map((x) => img(x, `for-${x.side}`)).join("")}${p.caption ? `<figcaption>${s.say(p.caption, where)}</figcaption>` : ""}</figure>`;
+  return p.only ? img(shots[0]) : shots.map((x) => img(x, `for-${x.side}`)).join("");
+}
+function picture(f: Facts, s: Scribe, p: Picture, where: string, shotsAt: string): string {
+  if ("todo" in p) return `<div class="todo-shot"><span>Screenshot to take:</span><span>${esc(p.todo)}</span></div>`;
+  const imgs = shown(f, s, p, where, shotsAt);
+  return imgs && `<figure class="shot"><div class="chrome"><i></i><i></i><i></i></div>${imgs}${p.caption ? `<figcaption>${s.say(p.caption, where)}</figcaption>` : ""}</figure>`;
+}
+
+// The run, stepped through: a list of its steps, each with its words and its picture, so the page
+// reads whole without its script. With it (docs/site/stepper.ts) one picture shows at a time, and
+// Back and Next under the list (drawn only then) step through them.
+function stepper(f: Facts, s: Scribe, steps: Step[], where: string, shotsAt: string): { html: string; each: string[] } {
+  const each = steps.map((st) => {
+    const at = `${where}, the step "${st.title}"`;
+    return `<li>\n<div class="say"><h3>${s.say(st.title, at)}</h3><p>${s.say(st.line, at)}</p></div>\n${picture(f, s, st.picture, at, shotsAt)}\n</li>`;
+  });
+  return { each, html: `<div class="run" data-run>
+<ol class="steps">
+${each.join("\n")}
+</ol>
+<div class="ctl"><button type="button" class="btn small" data-back>Back</button><button type="button" class="btn small primary" data-next>Next</button><span class="meta" data-at aria-live="polite"></span></div>
+</div>` };
+}
+
+// A film the Tour plays where it stands: its still under a Play button, and a line under that.
+// The button is a link to the film's own page, which is all it is without the script; with it
+// (docs/site/reel.ts) pressing it frames the film here, from the same address with ?embed.
+function reel(f: Facts, s: Scribe, r: Reel, where: string, a: Assets): string {
+  const at = `${where}, the film "${r.title}"`;
+  if (!f.film(r.file)) s.problems.push(`${at}: ${r.file} isn't a film in docs/films that an outpost serves (SITE_FILMS, src/services/outposts/site-files.service.ts).`);
+  if (r.said.length < 80) s.problems.push(`${at}: the film's description should say what it shows, for a reader who can't see it.`);
+  if (!/^\d:\d\d$/.test(r.length)) s.problems.push(`${at}: its length is minutes and seconds, as 1:26.`);
+  const title = s.say(r.title, at);
+  return `<figure class="reel" data-reel>
+<div class="screen"><span class="still" role="img" aria-label="${esc(plain(s.say(r.said, at)))}">${shown(f, s, { ...r.still, alt: "" }, at, a.shotsAt)}</span><a class="btn primary play" href="${esc(a.filmsAt + r.file)}" data-play data-title="${esc(textOf(title))}">Play the film<span>${esc(r.length)}</span></a></div>
+<figcaption><b>${title}.</b> ${s.say(r.line, at)}</figcaption>
+</figure>`;
 }
 
 function stop(f: Facts, s: Scribe, st: Stop, flip: boolean, where: string, shotsAt: string): string {
@@ -254,18 +297,25 @@ export function tourPage(f: Facts, c: Content, assets: Assets): Built {
     const at = `Chapter ${i + 1} (${ch.id})`;
     if (!/^[a-z][a-z0-9-]*$/.test(ch.id)) s.problems.push(`${at}: its id is its address on the page, so small letters, figures and hyphens only.`);
     const stops = ch.stops.map((st, n) => stop(f, s, st, n % 2 === 1, at, assets.shotsAt));
+    const steps = ch.steps?.length ? stepper(f, s, ch.steps, at, assets.shotsAt) : null;
     const html = `<section class="chapter" id="${esc(ch.id)}">
 <header><span class="num">${i + 1}</span><h2>${s.say(ch.title, at)}</h2>${ch.outline ? '<span class="tag">in outline</span>' : ""}</header>
 <p class="lede">${s.say(ch.lede, at)}</p>
 ${[
+  steps?.html ?? "",
   ch.piece === "crew" ? crewCards(f, s, c, at) : "",
   ...stops,
   ch.outline ? `<ul class="outline">\n${ch.outline.map((o) => `<li><b>${s.say(o.title, at)}</b><span>${s.say(o.line, at)}</span></li>`).join("\n")}\n</ul>` : "",
   ch.piece === "install" ? install(s, c.install) : "",
   ch.close ? `<p class="caption">${s.say(ch.close.text, at)}${ch.close.more ? ` ${s.link(ch.close.more, at)}` : ""}</p>` : "",
+  ch.film ? reel(f, s, ch.film, at, assets) : "",
 ].filter(Boolean).join("\n")}
 </section>`;
-    parts.push({ id: ch.id, words: wordsIn(html), stub: !!ch.outline, stops: ch.stops.map((st, n) => ({ title: st.title, words: wordsIn(stops[n]), bullets: st.bullets?.length ?? 0 })) });
+    parts.push({
+      id: ch.id, words: wordsIn(html), stub: !!ch.outline,
+      stops: ch.stops.map((st, n) => ({ title: st.title, words: wordsIn(stops[n]), bullets: st.bullets?.length ?? 0 })),
+      ...(steps ? { steps: ch.steps!.map((st, n) => ({ title: st.title, words: wordsIn(steps.each[n]) })) } : {}),
+    });
     return html;
   });
   const main = `<main>
