@@ -32,8 +32,7 @@ import { errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { lazyView } from "../services/build.service.ts";
 import { linkSlack } from "../services/slacklinks.service.ts";
-import { slackChannel, slackChannels, slackSearch, type ChannelPage } from "../services/slackmcp.service.ts";
-import { loadSlackState, useSlackState } from "../stores/slackmcp.store.ts";
+import { slackChannel, slackChannels, slackSearch, slackState, type ChannelPage, type SlackState } from "../services/slackmcp.service.ts";
 import type { View } from "../feed/conversation.ts";
 import type { CampState, SlackChannel, SlackHit, SlackLinked, SlackMessage, SlackRef } from "../types/camp.ts";
 import { ListEnds, Row, SlackThread, about, namesIn, replyCount, slackRef, useLeft, useSlackList, type Listed, type Named } from "./rows.tsx";
@@ -65,7 +64,7 @@ function Head({ title, list, before, children }: { title: ReactNode; list?: List
       {before}
       <h3>{title}</h3>
       {list && <span className="slk-read" role="status">{asking ? "Asking Slack…" : list.at ? `Read ${readAt(list.at)}` : ""}</span>}
-      {list && <Button variant="quiet" small icon="refresh" disabled={asking || left > 0} title="Ask Slack for this again. Nothing here is read again by itself." onClick={list.refresh}>{left > 0 ? `Refresh in ${left}s` : "Refresh"}</Button>}
+      {list && <IconButton icon="refresh" label={left > 0 ? `Refresh in ${left}s` : "Refresh"} disabled={asking || left > 0} title="Ask Slack for this again. Nothing here is read again by itself." onClick={list.refresh}>{left > 0 ? `${left}s` : undefined}</IconButton>}
       {children}
     </header>
   );
@@ -77,8 +76,15 @@ export function SlackView({ S, from, onAttach }: Props) {
   // Where what's picked here goes: the conversation you came from, when there is one.
   const conversation = from.kind === "conversation" ? S.history.conversations.find((c) => c.id === from.id) : undefined;
   const project = (conversation ? conversation.project : from.kind === "new" ? from.project : undefined) || undefined;
-  const state = useSlackState(project);
-  useEffect(() => { void loadSlackState(project); }, [project]);
+  // Asked by the view for itself: the message box keeps what it knows for the project it's in, which
+  // needn't be this one. A failed ask reads as no Slack at all, as it does there.
+  const [state, setState] = useState<SlackState | null>(null);
+  useEffect(() => {
+    let mine = true;
+    setState(null);
+    slackState(project).then((s) => { if (mine) setState(s); }, () => { if (mine) setState({ state: "none" }); });
+    return () => { mine = false; };
+  }, [project]);
   const connected = state?.state === "connected";
   const held = connected ? state.held : undefined;
 

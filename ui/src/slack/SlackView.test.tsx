@@ -4,9 +4,9 @@
 // conversation's project takes nothing of Slack's.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { loadSlackState } from "../stores/slackmcp.store.ts";
 import type { View } from "../feed/conversation.ts";
 import { hear } from "../services/bus.service.ts";
-import { resetSlackState } from "../stores/slackmcp.store.ts";
 import type { CampState, SlackLinked } from "../types/camp.ts";
 import { CHANNELS, HARBOUR, HITS, MESSAGES, PERMALINK, RAW, THREAD } from "../components/SlackPicker.fixtures.ts";
 import { SlackView, readAt } from "./SlackView.tsx";
@@ -26,7 +26,6 @@ const usual = (url: string): Answer =>
   : { json: {} };
 beforeEach(() => {
   calls.length = 0; answer = usual; status = { state: "connected", server: "slack" };
-  resetSlackState();
   vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 2, 14, 15, 4));
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -236,6 +235,12 @@ test("with no conversation open there's nothing to attach or link to: only Start
   expect(onAttach).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: TS, name: "harbour", replies: 4 }, { kind: "new" });
 });
 
+test("the view asks about Slack for itself: what the message box knows for the project it's in doesn't leave it waiting", async () => {
+  await show({ kind: "new" });
+  await act(async () => { await loadSlackState("general"); }); // the message box, asking after it for a project the view isn't for
+  expect(within(column("Your channels")).getByText("#harbour")).toBeTruthy();
+});
+
 test("Link ties the thread to the open conversation without reading it; only then is Post to Slack offered, and it opens the dialog for that thread", async () => {
   const link: SlackLinked = { channel: "C01HARB0UR", ts: TS, name: "harbour", title: "Do we still print the tide tables", linked: "2026-03-14T15:04:00.000Z" };
   answer = (url) => (url === "/api/slack/link" ? { json: { threads: [link] } } : usual(url));
@@ -266,7 +271,6 @@ test("a thread the conversation already has linked says so and offers Post; what
   expect((await use(rowsIn("Messages in #harbour")[0])).map((i) => i.textContent)).toEqual(["Attach to message", "Start a conversation about this", "Linked to this conversation", "Post to Slack…"]);
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
   cleanup();
-  resetSlackState();
   answer = (url) => (url === "/api/slack/link" ? { status: 409, json: { error: "This conversation has as many linked Slack threads as it can hold. Unlink one first." } } : usual(url));
   const said: string[] = [];
   const off = hear((ask) => { if (ask.do === "tell") said.push(ask.text); });
@@ -305,7 +309,6 @@ test("no Slack server, or one that wants signing in to: the view says so, points
   expect(screen.getByText(/Add Slack's MCP server/)).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
   cleanup();
-  resetSlackState();
   status = { state: "signin", server: "slack", say: "Slack needs signing in to: press Sign in on its card in Settings → Connectors." };
   const asked: unknown[] = [];
   const off = hear((ask) => asked.push(ask));
