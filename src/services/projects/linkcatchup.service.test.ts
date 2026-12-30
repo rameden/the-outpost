@@ -31,7 +31,7 @@ git(repo, "clone", "-q", origin, ".");
 mine(repo);
 
 const { addLink } = await import("./links.service.ts");
-const { catchUpLinks, catchUpLine } = await import("./linkcatchup.service.ts");
+const { catchUpLinks, catchUpLine, fetchFailed } = await import("./linkcatchup.service.ts");
 const repos = await import("./repos.service.ts");
 const { withExpedition } = await import("../run/context.service.ts");
 const { rl } = await import("../run/terminal.service.ts");
@@ -132,4 +132,21 @@ test("a remote that can't be reached: said, and nothing is taken to be up to dat
   assert.match(r.said.join("\n"), /Couldn't fetch from origin/);
   assert.match(catchUpLine([r]), new RegExp(`Couldn't catch up links/${link.name}\\.`));
   git(repo, "remote", "set-url", "origin", origin);
+});
+
+test("a fetch GitHub refuses says which account it went as, and where to choose another", () => {
+  const unseen = "remote: Repository not found. fatal: repository 'https://github.com/acme/app.git/' not found";
+  const asOutpost = fetchFailed("origin", unseen, "octo-home");
+  assert.match(asOutpost, /^Couldn't fetch from origin as octo-home: remote: Repository not found\./);
+  assert.match(asOutpost, /not found\. GitHub says that of a repository the account can't see\. octo-home is this outpost's GitHub account: if another of yours has this repository, choose it in the status menu, then catch up again\.$/);
+
+  // No account chosen: it went as your own git has it, and that's said.
+  const asYours = fetchFailed("origin", unseen, null);
+  assert.match(asYours, /^Couldn't fetch from origin: remote: Repository not found\./);
+  assert.match(asYours, /This outpost has chosen no GitHub account, so the fetch went as your own git has it/);
+  assert.match(fetchFailed("origin", "fatal: Authentication failed for 'https://github.com/acme/app.git/'", "octo-home"), /GitHub didn't take the sign-in\. octo-home is this outpost's GitHub account/);
+
+  // Anything else, and any remote that isn't GitHub's, is git's own words and no more.
+  assert.equal(fetchFailed("origin", "fatal: unable to access: Could not resolve host: github.com", "octo-home"), "Couldn't fetch from origin as octo-home: fatal: unable to access: Could not resolve host: github.com");
+  assert.equal(fetchFailed("origin", unseen), `Couldn't fetch from origin: ${unseen}`);
 });

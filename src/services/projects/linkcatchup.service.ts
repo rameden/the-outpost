@@ -19,7 +19,8 @@
 //
 // The fetch goes as a push does (repos.service.ts): as this outpost's GitHub account when it chose
 // one, and as your own git has it otherwise, or when that account is signed out, since nothing is
-// sent anywhere.
+// sent anywhere. A fetch GitHub refuses says which account it went as, since "Repository not found" is
+// what GitHub answers for a repository that account can't see, and where to choose another.
 //
 // When it runs, and what's kept of the last time, is jobs/nightcatchup.service.ts.
 
@@ -29,6 +30,7 @@ import { plural } from "../../utils/text.js";
 import { gitSafeFor } from "../../utils/gitsafe.js";
 import { answered, isGitCut, runGit } from "../../utils/gitrun.js";
 import { githubGitEnv } from "../integrations/github.service.js";
+import { githubLogin } from "../outposts/settings.service.js";
 import { beingChanged, runsIn, whileSwitching } from "../run/atwork.service.js";
 import { a as aWord, w as word } from "../crew/words.service.js";
 import { loadLinks, type Link } from "./links.service.js";
@@ -45,15 +47,33 @@ export type LinkCaughtUp = { link: string; ok: boolean; branch: string; moved: n
 const commits = (n: number) => plural(n, "commit");
 
 // A fetch, which is the one command here that talks to a remote: your own ssh and askpass settings
-// are kept for it, and nothing else of the repository's runs.
+// are kept for it, and nothing else of the repository's runs. One that fails throws with `as`: the
+// GitHub account it went as, null when the outpost chose none and it went as your own git has it,
+// undefined for a remote that isn't GitHub's (the outpost's account has no say there) and when the
+// chosen account is signed out, where it went as your own git has it too.
 async function fetchFrom(dir: string, remote: string): Promise<void> {
   const args = ["fetch", "--quiet", remote];
-  let env: NodeJS.ProcessEnv;
-  try { env = await githubGitEnv(); }
+  const github = /(^|@|\/\/)github\.com[:/]/i.test(await askGit(dir, ["remote", "get-url", remote]));
+  let env: NodeJS.ProcessEnv, as: string | null | undefined;
+  try { env = await githubGitEnv(); as = githubLogin(); }
   catch { env = { ...process.env, GIT_TERMINAL_PROMPT: "0" }; } // signed out, or no gh: as your own git has it
   const safe = await gitSafeFor(dir, args, env, { network: true });
   const ran = answered(args, await runGit(args, { cwd: dir, env: safe, maxBuffer: 20_000_000 }));
-  if (!ran.ok) throw Object.assign(new Error(`git fetch failed: ${ran.err.trim() || `code ${ran.code}`}`), { stderr: ran.err, code: ran.code });
+  if (!ran.ok) throw Object.assign(new Error(`git fetch failed: ${ran.err.trim() || `code ${ran.code}`}`), { stderr: ran.err, code: ran.code, ...(github && as !== undefined ? { as } : {}) });
+}
+
+// What a fetch that failed says. said: git's own words. as: see fetchFrom. GitHub answers
+// "Repository not found" for a repository the account can't see, as it does for one that isn't
+// there, and git's words alone don't say which account that was: with two of yours signed in, the
+// outpost's is often the one without it.
+export function fetchFailed(remote: string, said: string, as?: string | null): string {
+  const unseen = /repository not found/i.test(said), refused = /authentication failed|could not read username|invalid username or (password|token)/i.test(said);
+  const first = `Couldn't fetch from ${remote}${as ? ` as ${as}` : ""}: ${said}`;
+  if (as === undefined || (!unseen && !refused)) return first;
+  const why = unseen ? "GitHub says that of a repository the account can't see" : "GitHub didn't take the sign-in";
+  return `${first}${/[.!?]$/.test(said) ? "" : "."} ${why}. ${as
+    ? `${as} is this outpost's GitHub account: if another of yours has this repository, choose it in the status menu, then catch up again.`
+    : "This outpost has chosen no GitHub account, so the fetch went as your own git has it: choose the account that has this repository in the status menu, then catch up again."}`;
 }
 
 // The remote's default branch as this folder last heard of it, "" when origin has neither that nor
@@ -123,7 +143,7 @@ async function catchUpLink(link: Link): Promise<LinkCaughtUp | null> {
     }
     for (const remote of from) {
       try { await fetchFrom(dir, remote); }
-      catch (e) { out.ok = false; say(`Couldn't fetch from ${remote}: ${fail(e).message}`); return out; }
+      catch (e) { out.ok = false; say(fetchFailed(remote, fail(e).message, (e as { as?: string | null }).as)); return out; }
     }
     if (!out.branch) say("It's on no branch (a commit checked out by itself), so its files were left as they are.");
     else {

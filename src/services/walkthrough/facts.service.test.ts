@@ -1,0 +1,520 @@
+// The facts of a change (facts.service.ts): on a small repository made here, with the stand-in
+// language server (tests/fixtures/stub-lsp.mjs), and on two pull requests from this repository's
+// own history, #952 and #999, whose facts were checked by hand against their diffs.
+import { test, after, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
+import { foldOf, type Facts, type Piece } from "../../shared/walkthrough.ts";
+
+enterSandbox("walkfacts");
+const { changeFacts, generatedPath, generatedText, hunksOf, isTestFile, repeatsOf } = await import("./facts.service.ts");
+const lsp = await import("../code/lsp.service.ts");
+const { addLink, setLinkLsp, findLink } = await import("../projects/links.service.ts");
+const { resetCodeTags } = await import("../../stores/codetags.store.ts");
+const { rl } = await import("../../tools/tools.tool.ts");
+
+const STUB = join(REPO, "tests", "fixtures", "stub-lsp.mjs");
+const stubbed = { detect: () => ({ bin: process.execPath, args: [STUB] }), kind: null, quietMs: 40, noNewsMs: 300 } as const;
+lsp.setLspSeams(stubbed);
+const dirs: string[] = [];
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+after(async () => {
+  const pids = lsp.lspProcesses();
+  lsp.killLspServersNow();
+  for (let i = 0; i < 100 && pids.some(alive); i++) await sleep(20);
+  resetCodeTags();
+  rl.close();
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+afterEach(() => { lsp.stopLspServers(); lsp.setLspSeams(stubbed); });
+
+type Files = Record<string, string | null>;
+// A repository with two commits: the files as they were, then as they are (null: deleted).
+function repo(base: Files, head: Files): string {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "walkfacts-")));
+  dirs.push(dir);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+  const put = (files: Files) => {
+    for (const [f, text] of Object.entries(files)) {
+      if (text === null) { rmSync(join(dir, f)); continue; }
+      mkdirSync(dirname(join(dir, f)), { recursive: true });
+      writeFileSync(join(dir, f), text);
+    }
+  };
+  git("init", "-q");
+  for (const [files, message] of [[base, "base"], [head, "head"]] as const) {
+    put(files);
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message);
+  }
+  return dir;
+}
+const lines = (...l: string[]) => l.join("\n") + "\n";
+const piece = (f: Facts, id: string): Piece => { const p = f.pieces.find((x) => x.id === id); assert.ok(p, `no piece ${id}; there are ${f.pieces.map((x) => x.id).join(", ")}`); return p; };
+const brief = (f: Facts) => Object.fromEntries(f.pieces.map((p) => [p.id, `${p.state} ${p.kind} +${p.added} -${p.removed}`]));
+const usesOf = (f: Facts) => f.uses.map((u) => `${u.from} > ${u.to} @${u.lines.join(",")}`);
+const callersOf = (f: Facts) => f.callers.map((c) => `${c.file}#${c.name} > ${c.uses.join(" ")}`);
+
+// ---------- The pure parts ----------
+
+test("a diff's hunks: where each is, before and after, and its lines whole", () => {
+  const hunks = hunksOf(["diff --git a/a.ts b/a.ts", "--- a/a.ts", "+++ b/a.ts", "@@ -3 +3,2 @@ const x = 1;", "-old", "+new", "+newer", "@@ -9,2 +9,0 @@", "-gone", "-also gone", "@@ -20,0 +19,1 @@", "+added", "\\ No newline at end of file"].join("\n"));
+  assert.deepEqual(hunks, [
+    { at: 3, was: 3, added: ["new", "newer"], removed: ["old"], first: 3, firstWas: 3 },
+    { at: 10, was: 9, added: [], removed: ["gone", "also gone"], first: 9, firstWas: 9 },
+    { at: 19, was: 0, added: ["added"], removed: [], first: 19, firstWas: 20 },
+  ]);
+});
+
+test("generated files: lock files, build output and vendored code by path, and a file that says a script wrote it", () => {
+  for (const p of ["package-lock.json", "ui/pnpm-lock.yaml", "Cargo.lock", "go.sum", "ui/dist/app.js", "vendor/lib/x.go", "node_modules/a/index.js", "build/out.js", "app.min.js", "a.js.map", "x/__snapshots__/a.snap", "api.pb.go"]) assert.equal(generatedPath(p), true, p);
+  for (const p of ["src/shared/build.ts", "scripts/server-build.ts", "src/services/walkthrough/facts.service.ts", "docs/index.html", "src/outdoor/a.ts", "package.json"]) assert.equal(generatedPath(p), false, p);
+  // The Parts Catalog's parts, as they are in this checkout.
+  assert.equal(generatedText(readFileSync(join(REPO, "ui/src/parts/parts.tsx"), "utf8")), true);
+  assert.equal(generatedText(readFileSync(join(REPO, "ui/src/styles/parts.css"), "utf8")), true);
+  assert.equal(generatedText("// Code generated by protoc-gen-go. DO NOT EDIT.\npackage x\n"), true);
+  // Saying that some other file is written by a script doesn't make this one generated.
+  assert.equal(generatedText("# The tour (docs/index.html) is written by scripts/tour-films.ts from the films.\n"), false);
+  assert.equal(generatedText(readFileSync(join(REPO, "src/services/walkthrough/facts.service.ts"), "utf8")), false);
+  assert.equal(generatedText("const a = 1;\n\n\n\n\n\n// @generated far below the top\n"), false);
+});
+
+test("test files, and the files only tests read", () => {
+  for (const p of ["src/a.test.ts", "ui/src/Crew.test.tsx", "tests/server/routes.test.ts", "tests/fixtures/routes.json", "src/shared/velocity.fixtures.ts", "pkg/x_test.go", "app/test_views.py", "src/__tests__/a.js", "a.spec.ts"]) assert.equal(isTestFile(p), true, p);
+  for (const p of ["src/a.ts", "src/services/run/latest.service.ts", "src/contest/a.ts", "evals/run.ts"]) assert.equal(isTestFile(p), false, p);
+});
+
+test("repeats: two lines in a row added the same in several files are one repeat, and a lone line or one file is none", () => {
+  const p = (file: string, name: string, added: string[], more: Partial<Piece> = {}): Piece =>
+    ({ id: `${file}#${name}`, file, name, kind: "function", state: "changed", test: false, line: 1, endLine: 9, added: added.length, removed: 0, edits: [{ id: `${file}#${name}@1`, line: 10, was: 0, added, removed: [] }], ...more });
+  const paste = ["    const live = useRef(doing);", "    live.current = doing;"];
+  const pieces = [
+    p("a.tsx", "A", [...paste, "    useEffect(() => { if (!at) live.current.done(); }, [at]);"]),
+    p("b.tsx", "B", ["  const first = 1;", ...paste.map((l) => l.trim()), "    useEffect(() => { if (!at) live.current.done(); }, [at]);"]),
+    p("c.tsx", "C", [...paste, "    useEffect(() => { if (!found) live.current.done(); }, [found]);"]),
+    p("d.tsx", "D", ["    const live = useRef(doing);", "    return live;", "  }", "  }"]),             // (only one of the two lines, and braces)
+    p("e.tsx", "E", ["  const x = compute(1);", "  const y = compute(2);", "  const x = compute(1);", "  const y = compute(2);"]), // (twice, in one file)
+    p("f.tsx", "imports", ['import { a } from "./a.js";', 'import { b } from "./b.js";'], { kind: "imports" }),
+    p("g.tsx", "imports", ['import { a } from "./a.js";', 'import { b } from "./b.js";'], { kind: "imports" }),
+  ];
+  assert.deepEqual(repeatsOf(pieces), [{
+    id: "repeat:1", lines: ["const live = useRef(doing);", "live.current = doing;"], test: false,
+    places: [
+      { file: "a.tsx", piece: "a.tsx#A", edit: "a.tsx#A@1", line: 10, count: 3 },
+      { file: "b.tsx", piece: "b.tsx#B", edit: "b.tsx#B@1", line: 11, count: 3 },
+      { file: "c.tsx", piece: "c.tsx#C", edit: "c.tsx#C@1", line: 10, count: 2 },
+    ],
+  }]);
+  // Two runs in the same edits, with a line that differs between them, are one repeat.
+  const body = (mid: string) => ["const { container } = render(<View stage={stage} />);", "act(() => { vi.advanceTimersByTime(9000); });", mid, "rerender(<View stage={stageOf(flat(9))} />);", "expect(y()).toBe(stood);"];
+  const tests = [p("a.test.tsx", "lifts", body('const y = () => yOf(".cat-rig");'), { kind: "test", test: true }), p("b.test.tsx", "lifts", body('const y = () => yOf(".gt-run");'), { kind: "test", test: true })];
+  const [one, ...rest] = repeatsOf(tests);
+  assert.equal(rest.length, 0);
+  assert.equal(one.test, true);
+  assert.deepEqual(one.places.map((x) => [x.line, x.count]), [[10, 5], [10, 5]]);
+  assert.deepEqual(one.lines, [body("")[0], body("")[1], body("")[3], body("")[4]]);
+});
+
+// ---------- A small change, every kind of piece in it ----------
+
+const SHOP_BASE: Files = {
+  "src/text.ts": "export function tidy(s: string) { return s.trim(); }\n",
+  "src/index.ts": 'export { tidy } from "./text.js";\nexport { save as keep } from "./store.js";\n',
+  "src/store.ts": lines(
+    'import { tidy } from "./text.js";', "", "export const LIMIT = 3;", "",
+    "// Saves one.", "export function save(name: string) {", "  return check(name).slice(0, LIMIT);", "}", "",
+    "// Checks a name.", "export function check(name: string) {", "  return tidy(name);", "}", "",
+    "export function gone() { return 1; }", "",
+    "// Loads one.", "export function load(name: string) {", "  return name;", "}",
+  ),
+  "src/app.ts": lines(
+    'import { save, load, check } from "./store.js";', "",
+    "export function run(name: string) {", "  const kept = save(name);", "  return load(kept);", "}", "",
+    "export function idle() {", '  return check("x");', "}", "",
+    "export function far(db: { save(x: string): string }, check: string) {", "  return db.save(check);", "}",
+  ),
+  "src/app.test.ts": lines(
+    'import { test } from "node:test";', 'import { run, idle } from "./app.js";', "",
+    'const name = () => "a";', "",
+    'test("it runs", () => {', "  run(name());", "});", "",
+    'test("it idles", () => {', "  idle();", "});",
+  ),
+  "src/old.ts": "export function old() { return 0; }\n",
+  "src/move.ts": lines("// Moves things.", "export function shift(n: number) {", "  const by = 1;", "  return n + by;", "}", "export function stay() {", "  return 0;", "}"),
+  "package-lock.json": '{\n  "lockfileVersion": 3\n}\n',
+  "src/gen.ts": "// Written by scripts/gen.ts: never edited by hand.\nexport const TABLE = [1];\n",
+  "dist/out.js": "var a=1;\n",
+  "styles.css": ".a { color: red; }\n.b { color: blue; }\n",
+  "logo.png": "\u0089PNG\u0000\u0001\u0002base",
+  "tool.py": "def helper():\n    return 1\n",
+};
+const SHOP_HEAD: Files = {
+  "src/store.ts": lines(
+    /*  1 */ 'import { tidy } from "./text.js";', "", "export const LIMIT = 3, WIDE = 9;", "",
+    /*  5 */ "// Saves one.", "export function save(name: string) {", "  log(name);", "  return check(name).slice(0, LIMIT);", "}", "",
+    /* 11 */ "// Checks a name.", "export function check(name: string) {", "  return tidy(name).toLowerCase();", "}", "",
+    /* 16 */ "// ---------- Logging ----------", "",
+    /* 18 */ "// Says what was saved.", "export function log(name: string) {", "  console.log(tidy(name), WIDE);", "}", "",
+    /* 23 */ "// Loads one, by its name.", "export function load(name: string) {", "  return name;", "}",
+  ),
+  "src/app.ts": lines(
+    /*  1 */ 'import { save, load, check } from "./store.js";', 'import * as store from "./store.js";', 'import { tidy as neat, keep } from "./index.js";', "",
+    /*  5 */ "export function run(name: string) {", "  const kept = save(name);", "  return load(kept);", "}", "",
+    /* 10 */ "export function idle() {", '  return check("x");', "}", "",
+    /* 14 */ "export function far(db: { save(x: string): string }, check: string) {", "  return db.save(check);", "}", "",
+    /* 18 */ "// Does both.", "export function both(name: string) {", "  return neat(store.check(name)) + keep(name) + store.WIDE;", "}",
+  ),
+  "src/app.test.ts": lines(
+    /*  1 */ 'import { test } from "node:test";', 'import { run, idle, both } from "./app.js";', "",
+    /*  4 */ 'const name = () => "a";', 'const other = () => "b";', "",
+    /*  7 */ 'test("it runs", () => {', "  run(other());", "});", "",
+    /* 11 */ 'test("it idles", () => {', "  idle();", "});", "",
+    /* 15 */ 'test("it does both", () => {', "  both(name());", "});",
+  ),
+  "src/old.ts": null,
+  "src/move.ts": null,
+  "src/moved.ts": lines("// Moves things.", "export function shift(n: number) {", "  const by = 2;", "  return n + by;", "}", "export function stay() {", "  return 0;", "}"),
+  "package-lock.json": '{\n  "lockfileVersion": 3,\n  "packages": {},\n  "more": 1\n}\n',
+  "src/gen.ts": "// Written by scripts/gen.ts: never edited by hand.\nexport const TABLE = [1, 2];\n",
+  "dist/out.js": "var a=1,b=2;\n",
+  "styles.css": ".a { color: red; }\n.b { color: green; }\n",
+  "logo.png": "\u0089PNG\u0000\u0001\u0002head, and longer",
+  "tool.py": "def helper():\n    return 2\n\n\ndef use():\n    return helper()\n",
+  "src/a1.ts": lines("export function first(doing: { done(): void }) {", "  const live = { current: doing };", "  live.current = doing;", "  if (!doing) live.current.done(); // one", "  return live;", "}"),
+  "src/a2.ts": lines("export function second(doing: { done(): void }) {", "  const live = { current: doing };", "  live.current = doing;", "  if (doing) live.current.done(); // two", "  return live;", "}"),
+};
+
+test("pieces: a change read by edit, each kind of thing a piece of its own kind", async () => {
+  const f = await changeFacts(repo(SHOP_BASE, SHOP_HEAD), "HEAD^", "HEAD");
+  assert.deepEqual([f.files, f.added, f.removed], [13, 48, 13]);
+  assert.deepEqual(f.moved, [{ from: "src/move.ts", to: "src/moved.ts" }]);
+  assert.deepEqual(brief(f), {
+    // Written by a program: one piece each, counted and not read.
+    "dist/out.js": "changed generated +1 -1",
+    "package-lock.json": "changed generated +3 -1",
+    "src/gen.ts": "changed generated +1 -1",
+    // Not code: a piece for the file, a picture with no lines.
+    "logo.png": "changed file +0 -0",
+    "styles.css": "changed file +1 -1",
+    "src/old.ts": "removed file +0 -1",
+    "src/a1.ts#first": "new function +6 -0",
+    "src/a2.ts#second": "new function +6 -0",
+    // A test file: a piece per test, and one for what's around them.
+    "src/app.test.ts#setup": "changed code +2 -1",
+    "src/app.test.ts#it runs": "changed test +1 -1",
+    "src/app.test.ts#it does both": "new test +4 -0",
+    "src/app.ts#imports": "changed imports +2 -0",
+    "src/app.ts#both": "new function +5 -0",
+    // A moved file is read against where it was: one line of one function changed.
+    "src/moved.ts#shift": "changed function +1 -1",
+    // `const LIMIT = 3` became `const LIMIT = 3, WIDE = 9`: that's WIDE's, and LIMIT is as it was.
+    "src/store.ts#WIDE": "new constant +1 -1",
+    "src/store.ts#save": "changed function +1 -0",
+    "src/store.ts#check": "changed function +1 -1",
+    // The section heading, and the comment above load(), which itself didn't change: comments, not "top of file".
+    "src/store.ts#comments": "changed comment +2 -1",
+    "src/store.ts#gone": "removed function +0 -1",
+    "src/store.ts#log": "new function +5 -0",
+    "tool.py#helper": "changed function +3 -1",
+    "tool.py#use": "new function +2 -0",
+  });
+  assert.deepEqual(f.pieces.filter((p) => p.test).map((p) => p.id), ["src/app.test.ts#setup", "src/app.test.ts#it runs", "src/app.test.ts#it does both"]);
+  for (const id of ["dist/out.js", "package-lock.json", "src/gen.ts", "logo.png"]) assert.deepEqual(piece(f, id).edits, [], id);
+
+  // Edits: whole, with where they are now and where they were.
+  assert.deepEqual(piece(f, "src/store.ts#log"), {
+    id: "src/store.ts#log", file: "src/store.ts", name: "log", kind: "function", state: "new", test: false, line: 19, endLine: 21, added: 5, removed: 0,
+    edits: [{ id: "src/store.ts#log@1", line: 18, was: 0, added: ["// Says what was saved.", "export function log(name: string) {", "  console.log(tidy(name), WIDE);", "}", ""], removed: [] }],
+  });
+  assert.deepEqual(piece(f, "src/store.ts#check").edits, [{ id: "src/store.ts#check@1", line: 13, was: 12, added: ["  return tidy(name).toLowerCase();"], removed: ["  return tidy(name);"] }]);
+  assert.deepEqual(piece(f, "src/store.ts#gone").edits, [{ id: "src/store.ts#gone@1", line: 16, was: 15, added: [], removed: ["export function gone() { return 1; }"] }]);
+  assert.deepEqual(piece(f, "src/store.ts#comments").edits, [
+    { id: "src/store.ts#comments@1", line: 16, was: 0, added: ["// ---------- Logging ----------"], removed: [] },
+    { id: "src/store.ts#comments@2", line: 23, was: 17, added: ["// Loads one, by its name."], removed: ["// Loads one."] },
+  ]);
+  assert.deepEqual(piece(f, "src/app.test.ts#setup").edits.map((e) => [e.line, e.added, e.removed]), [
+    [2, ['import { run, idle, both } from "./app.js";'], ['import { run, idle } from "./app.js";']], [5, ['const other = () => "b";'], []],
+  ]);
+  assert.deepEqual(piece(f, "styles.css").edits, [{ id: "styles.css@1", line: 2, was: 2, added: [".b { color: green; }"], removed: [".b { color: blue; }"] }]);
+  // Every piece's count is its edits', and every edit has an id of its own.
+  for (const p of f.pieces.filter((x) => x.edits.length)) {
+    assert.equal(p.added, p.edits.reduce((n, e) => n + e.added.length, 0), p.id);
+    assert.equal(p.removed, p.edits.reduce((n, e) => n + e.removed.length, 0), p.id);
+  }
+  const ids = f.pieces.flatMap((p) => p.edits.map((e) => e.id));
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test("uses follow imports: through an alias, a namespace and a re-export, and never by the name alone", async () => {
+  const f = await changeFacts(repo(SHOP_BASE, SHOP_HEAD), "HEAD^", "HEAD");
+  assert.deepEqual(usesOf(f), [
+    "src/app.test.ts#it does both > src/app.ts#both @16",
+    // both(): `store.WIDE` and `store.check` through `import * as store`, and `keep` is index.ts's name for save.
+    "src/app.ts#both > src/store.ts#WIDE @20",
+    "src/app.ts#both > src/store.ts#save @20",
+    "src/app.ts#both > src/store.ts#check @20",
+    // save() was already there: its new line uses log(), and the line it already had (check, LIMIT) doesn't count.
+    "src/store.ts#save > src/store.ts#log @7",
+    "src/store.ts#log > src/store.ts#WIDE @20",
+    "tool.py#use > tool.py#helper @6",
+  ]);
+  assert.ok(f.uses.every((u) => u.by === "imports"));
+  // What the change didn't touch that uses what it did. far() takes a parameter called check and calls
+  // db.save(): neither is the store's. load() only had its comment changed, so run() isn't its caller.
+  assert.deepEqual(callersOf(f), ["src/app.ts#run > src/store.ts#save", "src/app.ts#idle > src/store.ts#check"]);
+  assert.deepEqual(f.callers[0], { name: "run", file: "src/app.ts", line: 5, kind: "function", test: false, uses: ["src/store.ts#save"], by: "imports" });
+  // tidy() didn't change, and three pieces use it on lines they added: one under another name, through index.ts.
+  assert.deepEqual(f.hubs, [{ id: "hub:src/text.ts#tidy", name: "tidy", file: "src/text.ts", line: 1, kind: "function", users: ["src/app.ts#both", "src/store.ts#check", "src/store.ts#log"], by: "imports" }]);
+  assert.deepEqual(f.repeats, [{
+    id: "repeat:1", lines: ["const live = { current: doing };", "live.current = doing;"], test: false,
+    places: [{ file: "src/a1.ts", piece: "src/a1.ts#first", edit: "src/a1.ts#first@1", line: 2, count: 2 }, { file: "src/a2.ts", piece: "src/a2.ts#second", edit: "src/a2.ts#second@1", line: 2, count: 2 }],
+  }]);
+  // Python's imports aren't read: its uses go no further than the file.
+  assert.deepEqual(f.unfollowed, ["tool.py"]);
+  assert.deepEqual(f.callersCut, []);
+});
+
+test("a commit git doesn't know is said, and an option is never taken for one", async () => {
+  const dir = repo({ "a.ts": "export const a = 1;\n" }, { "a.ts": "export const a = 2;\n" });
+  await assert.rejects(changeFacts(dir, "nowhere", "HEAD"), /git doesn't know the commit "nowhere"/);
+  await assert.rejects(changeFacts(dir, "HEAD^", "--output=/tmp/x"), /git doesn't know the commit/);
+  const f = await changeFacts(dir, "HEAD", "HEAD");
+  assert.deepEqual([f.files, f.pieces, f.uses, f.hubs, f.repeats], [0, [], [], [], []]);
+});
+
+// ---------- With a language server ----------
+
+const SERVED_BASE: Files = {
+  "tsconfig.json": "{}",
+  "src/text.ts": "export function tidy(s: string) { return s.trim(); }\n",
+  "src/store.ts": lines("export function save(name: string) {", "  return name;", "}", "export function load(name: string) {", "  return name;", "}"),
+  "src/app.ts": lines('import { save } from "@app/store";', "", "export function run(name: string) {", "  return save(name);", "}"),
+};
+const SERVED_HEAD: Files = {
+  "src/store.ts": lines(
+    /* 1 */ 'import { tidy } from "@app/text";', "export function save(name: string) {", "  return name.trim();", "}",
+    /* 5 */ "export function load(name: string) {", "  return name;", "}",
+    /* 8 */ "export function keep(name: string) {", "  return tidy(name);", "}",
+  ),
+  "src/app.ts": lines(
+    /* 1 */ 'import { save } from "@app/store";', 'import { tidy } from "@app/text";', "",
+    /* 4 */ "export function run(name: string) {", "  return save(name);", "}",
+    /* 7 */ "export function again(name: string) {", '  return save(tidy(name)) + save("x");', "}",
+  ),
+};
+// A linked folder at the change's head, with its language servers on.
+function linked(): { dir: string; link: NonNullable<ReturnType<typeof findLink>> } {
+  const dir = repo(SERVED_BASE, SERVED_HEAD);
+  const { name } = addLink(dir, "write");
+  setLinkLsp(name, { on: true, withoutSandbox: true });
+  return { dir, link: findLink(name)! };
+}
+
+test("with the folder's language server: uses, callers and hubs an import alone can't place, and it says who found them", async () => {
+  const { dir, link } = linked();
+  // "@app/store" is an alias no file path answers to: by imports there's nothing to follow.
+  const alone = await changeFacts(dir, "HEAD^", "HEAD");
+  assert.deepEqual([usesOf(alone), callersOf(alone), alone.hubs], [[], [], []]);
+
+  let f = await changeFacts(dir, "HEAD^", "HEAD", { link });
+  for (let i = 0; i < 20 && !f.uses.length; i++) { await sleep(500); f = await changeFacts(dir, "HEAD^", "HEAD", { link }); }  // (the server may still be starting)
+  assert.deepEqual(usesOf(f), ["src/app.ts#again > src/store.ts#save @8"]);
+  assert.deepEqual(f.uses[0].by, "server");
+  assert.deepEqual(f.callers, [{ name: "run", file: "src/app.ts", line: 4, kind: "function", test: false, uses: ["src/store.ts#save"], by: "server" }]);
+  assert.deepEqual(f.hubs, [{ id: "hub:src/text.ts#tidy", name: "tidy", file: "src/text.ts", line: 1, kind: "function", users: ["src/app.ts#again", "src/store.ts#keep"], by: "server" }]);
+  assert.deepEqual(brief(f), brief(alone), "the pieces are git's and the parser's either way");
+
+  // The server reads the files on disk: once they aren't the head's, it isn't asked.
+  appendFileSync(join(dir, "src/text.ts"), "export const more = 1;\n");
+  const dirty = await changeFacts(dir, "HEAD^", "HEAD", { link });
+  assert.deepEqual([usesOf(dirty), callersOf(dirty), dirty.hubs], [[], [], []]);
+});
+
+test("a piece the server doesn't answer for keeps what its imports say; an old line of an old definition still doesn't count", async () => {
+  const dir = repo(SHOP_BASE, SHOP_HEAD);
+  const asked: string[] = [];
+  const at = (file: string, line: number, col: number) => ({ path: join(dir, file), line, col });
+  const navFor = async () => ({
+    lang: "typescript" as const, name: "TypeScript", root: dir, can: { definition: false, references: true, hover: false },
+    definition: async () => null, hover: async () => null,
+    references: async (abs: string, line: number, col: number) => {
+      asked.push(`${abs.slice(dir.length + 1)}:${line}:${col}`);
+      // check(): its import line, save()'s old line 8, idle(), both() through the namespace, and a file outside the folder.
+      if (abs.endsWith("store.ts") && line === 12) return [at("src/app.ts", 1, 22), at("src/store.ts", 8, 10), at("src/app.ts", 11, 10), at("src/app.ts", 20, 21), { path: "/elsewhere/x.ts", line: 1, col: 1 }];
+      if (abs.endsWith("store.ts") && line === 19) return [];   // log(): nobody, says the server
+      return null;                                               // the rest: no answer
+    },
+  });
+  const f = await changeFacts(dir, "HEAD^", "HEAD", { navFor });
+  // Asked at each definition's own name.
+  assert.deepEqual(asked.filter((a) => a.startsWith("src/store.ts")), ["src/store.ts:3:25", "src/store.ts:6:17", "src/store.ts:12:17", "src/store.ts:19:17"]);
+  assert.deepEqual(f.uses.map((u) => `${u.from} > ${u.to} @${u.lines.join(",")} ${u.by}`), [
+    "src/app.test.ts#it does both > src/app.ts#both @16 imports",
+    "src/app.ts#both > src/store.ts#WIDE @20 imports",
+    "src/app.ts#both > src/store.ts#save @20 imports",
+    "src/app.ts#both > src/store.ts#check @20 server",
+    "src/store.ts#log > src/store.ts#WIDE @20 imports",
+    "tool.py#use > tool.py#helper @6 imports",
+  ]);
+  assert.deepEqual(f.callers.map((c) => `${c.file}#${c.name} > ${c.uses.join(" ")} ${c.by}`), ["src/app.ts#run > src/store.ts#save imports", "src/app.ts#idle > src/store.ts#check server"]);
+});
+
+// ---------- Two pull requests from this repository ----------
+// #952 is one feature from the server to the page; #999 is many small fixes across scene files.
+// What's checked below was read off their diffs by hand. A checkout that doesn't have the commits
+// (a shallow clone) skips these; CI fetches them (ci.yml), and fails if they aren't there.
+
+const PRS = { 952: "94629bfff6fab66288183616fcf7c33d3d5d05fd", 999: "6042767925e9e7eeea418334dfc22e22ece99661" } as const;
+const have = (sha: string) => { try { execFileSync("git", ["cat-file", "-e", `${sha}^1^{commit}`], { cwd: REPO, stdio: "ignore" }); return true; } catch { return false; } };
+const missing = Object.entries(PRS).filter(([, sha]) => !have(sha)).map(([n]) => `#${n}`);
+const skip = missing.length && !process.env.CI ? `this checkout doesn't have the merge of ${missing.join(" and ")} (git fetch origin ${Object.values(PRS).join(" ")} --depth=2)` : false;
+const kinds = (f: Facts) => f.pieces.reduce<Record<string, number>>((m, p) => ((m[`${p.state} ${p.kind}`] = (m[`${p.state} ${p.kind}`] ?? 0) + 1), m), {});
+const users = (f: Facts, hub: string) => f.hubs.find((h) => h.id === `hub:${hub}`)?.users.map((u) => u.slice(u.indexOf("#") + 1));
+// The lines a piece added, as the file's line numbers.
+const addedLines = (p: Piece) => new Set(p.edits.flatMap((e) => e.added.map((_, i) => e.line + i)));
+
+test("#952, crew badges in the app: 26 files as 89 pieces, each function its own however small", { skip, timeout: 120_000 }, async () => {
+  const f = await changeFacts(REPO, `${PRS[952]}^1`, PRS[952]);
+  assert.deepEqual([f.files, f.added, f.removed], [26, 641, 31]);
+  assert.deepEqual(kinds(f), {
+    "new function": 16, "changed function": 10,          // as the prototype had them
+    "new constant": 2, "changed constant": 3, "new type": 4, "changed type": 2,
+    // 25 added `test(` or `it(` and one `describe(`, and two tests with a changed line: a piece each, where the prototype had one per file.
+    "new test": 26, "changed test": 2,
+    "new code": 3, "changed code": 2,                    // what's around the tests in five test files
+    "new imports": 3, "changed imports": 8, "new comment": 3, "changed comment": 3,
+    "changed file": 2,                                   // CLAUDE.md and the routes fixture
+  });
+  // No line is in two pieces here, so the pieces add up to the change.
+  assert.equal(f.pieces.reduce((n, p) => n + p.added, 0), 641);
+  assert.equal(f.pieces.reduce((n, p) => n + p.removed, 0), 31);
+
+  // The one-line function half the change turns on: a piece of its own, and a star, not folded.
+  const shown = piece(f, "src/services/outposts/settings.service.ts#crewBadgesShown");
+  assert.deepEqual([shown.kind, shown.state, shown.line, shown.endLine, foldOf(shown)], ["function", "new", 885, 885, null]);
+  assert.match(shown.edits[0].added[1], /^export const crewBadgesShown = \(\): BadgesShown =>/);
+  assert.deepEqual(f.uses.filter((u) => u.to === shown.id).map((u) => u.from.slice(u.from.indexOf("#") + 1)), ["announce", "badgesShown", "memberBadges"]);
+
+  // An edit is whole: announce() is 25 lines, where the prototype kept 16.
+  assert.equal(piece(f, "src/services/crew/crewbadges.service.ts#announce").edits[0].added.length, 25);
+
+  // crewRoutes is one constant holding every route, and was there before: only its 13 added lines count.
+  const routes = piece(f, "src/routes/crew.routes.ts#crewRoutes");
+  assert.deepEqual([routes.state, routes.added, routes.removed], ["changed", 13, 0]);
+  assert.match(execFileSync("git", ["show", `${PRS[952]}:src/routes/crew.routes.ts`], { cwd: REPO, encoding: "utf8" }), /agentDetail\(/, "the file does call agentDetail, on a line this change left alone");
+  assert.deepEqual(f.uses.filter((u) => u.from === routes.id).map((u) => u.to.slice(u.to.indexOf("#") + 1)), ["sawBadges", "badgesShown", "setCrewBadgesShown", "BADGES_SHOWN", "BadgesShown"]);
+  assert.ok(!f.uses.some((u) => u.from === routes.id && u.to.endsWith("#agentDetail")));
+  // And so for every definition that was already there.
+  for (const u of f.uses) {
+    const from = piece(f, u.from);
+    if (from.state === "changed") assert.ok(u.lines.every((l) => addedLines(from).has(l)), `${u.from} > ${u.to}`);
+  }
+  // Never by name: `count` is a two-word helper in ui/src/utils/crewbadges.ts, and only its own file's functions use it.
+  assert.deepEqual(f.uses.filter((u) => u.to === "ui/src/utils/crewbadges.ts#count").map((u) => u.from), ["ui/src/utils/crewbadges.ts#badgesLine", "ui/src/utils/crewbadges.ts#cardBadges"]);
+  // 50 uses outside the tests: the prototype's 45, and 5 of a constant read as a value, which it couldn't see.
+  const outside = f.uses.filter((u) => !piece(f, u.from).test && !piece(f, u.to).test);
+  assert.equal(outside.length, 50);
+  for (const [from, to] of [["src/services/crew/crewbadges.service.ts#badgesShown", "src/shared/crewbadges.ts#CREW_BADGES"], ["ui/src/utils/crewshelf.ts#badgeHow", "src/shared/crewshelf.ts#BADGE_HOW"]]) assert.ok(outside.some((u) => u.from === from && u.to === to), `${from} > ${to}`);
+
+  // One piece per test, and what's outside them as one piece.
+  const inFile = (file: string) => f.pieces.filter((p) => p.file === file).map((p) => `${p.kind}: ${p.name.split(" ").slice(0, 3).join(" ")}`);
+  assert.deepEqual(inFile("src/services/crew/crewbadges.shown.test.ts"), [
+    "code: setup", "test: badges show everywhere", "test: history is told", "test: a badge that's", "test: two steps earned",
+    "test: a crew member's", "test: looking at a", "test: quiet: badges are", "test: off: nothing is",
+  ]);
+  assert.deepEqual(inFile("ui/src/feed/reducer.test.ts").length, 3, "a suite and the two tests in it");
+  assert.ok(f.pieces.filter((p) => p.file.includes(".test.")).every((p) => p.test && foldOf(p) === "tests"));
+
+  // The comment above BUDGET is BUDGET's; a paragraph added to a file's opening comment is a comment.
+  assert.deepEqual([piece(f, "scripts/first-load.ts#BUDGET").added, piece(f, "scripts/first-load.ts#BUDGET").removed], [5, 1]);
+  assert.equal(piece(f, "src/services/crew/crewbadges.service.ts#comments").kind, "comment");
+  assert.ok(!f.pieces.some((p) => /top of file/.test(p.name)));
+
+  // Hubs, with their kinds so the types can be left out.
+  assert.deepEqual(users(f, "src/shared/crewbadges.ts#isCrewBadge"), ["announce", "badgesShown", "shelfItems"]);
+  assert.deepEqual(f.hubs.filter((h) => h.kind === "type").map((h) => h.name).sort(), ["BadgeCount", "CrewBadgeId"]);
+  assert.equal(f.hubs.length, 10);   // the prototype's 8, and two constants read as values (CREW, CREW_BADGE_MARKS)
+  // How far it reaches: the server starts the counting, and the route table holds the routes.
+  assert.ok(callersOf(f).includes("src/server.ts#startCamp > src/services/crew/crewbadges.service.ts#startCrewBadges"));
+  assert.ok(callersOf(f).includes("src/routes/table.ts#ROUTES > src/routes/crew.routes.ts#crewRoutes"));
+  assert.deepEqual([f.unfollowed, f.callersCut], [[], []]);
+});
+
+test("#999, Halloween and New Year fixes: hubs and a repeat join what never calls each other", { skip, timeout: 120_000 }, async () => {
+  const f = await changeFacts(REPO, `${PRS[999]}^1`, PRS[999]);
+  assert.deepEqual([f.files, f.added, f.removed], [25, 422, 132]);
+  assert.deepEqual(kinds(f), {
+    "new function": 3, "changed function": 19,           // as the prototype had them
+    "new constant": 15, "changed constant": 11,          // five more new ones: see the lines of several names below
+    "new type": 1, "changed type": 1,
+    "new test": 21, "changed test": 1,                   // 21 added `test(`, and one test with a changed line
+    "changed code": 7, "changed imports": 10, "changed file": 2,
+  });
+
+  // Hubs: what ties the scenes that hold their level, and the ones that share a beat.
+  assert.deepEqual(users(f, "ui/src/scenes/winter/mounds.tsx#depthAt"), ["CatapultScene", "GhostTrainScene", "DanceOff", "TowerScene"]);
+  assert.deepEqual(users(f, "ui/src/scenes/clock.ts#useSceneBeat"), ["Feasting", "Play", "Toast"]);
+  assert.deepEqual(f.hubs.filter((h) => /depthAt|useSceneBeat/.test(h.name)).map((h) => [h.kind, h.by]), [["function", "imports"], ["function", "imports"]]);
+  // (Pixels is imported from scenes/bits.tsx, which only hands it on: the hub is where it's defined.)
+  assert.deepEqual(users(f, "ui/src/visitors/Visitors.tsx#Pixels"), ["CatapultScene", "BallDropScene"]);
+  assert.deepEqual(f.hubs.filter((h) => h.kind === "type").map((h) => h.name), ["ViewProps"]);
+
+  // "Ending at once": the same lines pasted into seven scenes, which share nothing else. One repeat.
+  const ending = f.repeats.find((r) => !r.test);
+  assert.ok(ending);
+  assert.deepEqual(ending.lines, ["const live = useRef(doing);", "live.current = doing;"]);
+  assert.deepEqual(ending.places.map((p) => p.piece), [
+    "ui/src/scenes/halloween/catapult.tsx#CATAPULT", "ui/src/scenes/halloween/ghosttrain.tsx#GHOST_TRAIN", "ui/src/scenes/newyear/angels.tsx#CONFETTI_ANGELS",
+    "ui/src/scenes/newyear/balldrop.tsx#BALL_DROP", "ui/src/scenes/newyear/poppers.tsx#POPPERS", "ui/src/scenes/newyear/sparklers.tsx#SPARKLERS", "ui/src/scenes/newyear/tower.tsx#CHAMPAGNE_TOWER",
+  ]);
+  for (const place of ending.places) {
+    const edit = piece(f, place.piece).edits.find((e) => e.id === place.edit)!;
+    assert.match(edit.added.join("\n"), /live\.current\.done\(\); \}, \[\w+\]\); \/\/ \(.*it's over at once\)/, place.file);
+  }
+  // And its tests, pasted with it; and the three "doesn't lift it" tests.
+  assert.deepEqual(f.repeats.filter((r) => r.test).map((r) => r.places.length).sort(), [3, 7]);
+  assert.equal(f.repeats.length, 3);
+
+  // A test file is a piece per test.
+  assert.deepEqual(f.pieces.filter((p) => p.file === "ui/src/scenes/halloween/catapult.test.tsx").map((p) => [p.kind, p.state, p.name]), [
+    ["code", "changed", "setup"],
+    ["test", "new", "whoever winds the arm down marches there and back, however far off it waits"],
+    ["test", "new", "the weight and the loaded pumpkin hang from the arm itself, so they swing with it"],
+    ["test", "new", "what lands under the catapult doesn't lift it"],
+    ["test", "new", "if its place has gone by the time it starts, it's over at once"],
+  ]);
+  // And each says what it tests: the catapult's march test uses keys(), the others the activity.
+  assert.deepEqual(f.uses.filter((u) => u.from.startsWith("ui/src/scenes/halloween/catapult.test.tsx#")).map((u) => u.to.slice(u.to.indexOf("#") + 1)), ["keys", "CATAPULT", "CATAPULT", "CATAPULT"]);
+
+  // A const that declares several names: each is a piece (the prototype had the first of each).
+  const several = ["catapult.tsx#BASE_ROWS", "catapult.tsx#FRAME_ROWS", "ghosttrain.tsx#TRESTLE_ROWS", "ghosttrain.tsx#RAIL_ROWS", "ghosttrain.tsx#TUNNEL_ROWS", "balldrop.tsx#LOWER_ROWS", "balldrop.tsx#UPPER_ROWS", "balldrop.tsx#GUY_ROWS"];
+  for (const id of several) assert.deepEqual([f.pieces.find((p) => p.id.endsWith(`/${id}`))?.kind, f.pieces.find((p) => p.id.endsWith(`/${id}`))?.state], ["constant", "new"], id);
+  // Such a line is in each one's piece, so here the pieces add up to 7 more than the change's 422.
+  assert.equal(f.pieces.reduce((n, p) => n + p.added, 0), 429);
+  assert.equal(f.pieces.reduce((n, p) => n + p.removed, 0), 132);
+  // And each is used where it's used: the frame's rows aren't the base's.
+  const scene = "ui/src/scenes/halloween/catapult.tsx";
+  assert.deepEqual(f.uses.filter((u) => u.from === `${scene}#CatapultScene`).map((u) => `${u.to.slice(u.to.indexOf("#") + 1)} @${u.lines.join(",")}`),
+    ["BASE_ROWS @297", "FRAME_ROWS @296", "BASKETS @299", "STEP_MS @232,267", "Pivot @294,295,298"]);
+
+  // One function, edits for more than one purpose: CatapultScene's level fix is an edit of its own,
+  // apart from the edit that hangs the weight from the arm, so a stop can own one and not the other.
+  const edits = piece(f, `${scene}#CatapultScene`).edits;
+  assert.equal(edits.length, 5);
+  const level = edits.filter((e) => /depthAt\(stage, mid\)/.test(e.added.join("\n"))), arm = edits.filter((e) => /<Pivot /.test(e.added.join("\n")));
+  assert.deepEqual([level.length, arm.length, level[0] === arm[0]], [1, 1, false]);
+  assert.deepEqual([level[0].line, level[0].added.length, level[0].removed.length], [253, 3, 1]);
+  assert.deepEqual([arm[0].added.length, arm[0].removed.length], [6, 10]);
+
+  // tower.tsx: `Line` is a new one-line type, and the comment it was put above is lines()'s, with the
+  // rest of lines()'s edits. (The prototype gave Line the two lines taken out above lines().)
+  assert.deepEqual([piece(f, "ui/src/scenes/newyear/tower.tsx#Line").added, piece(f, "ui/src/scenes/newyear/tower.tsx#Line").removed], [1, 0]);
+  assert.deepEqual([piece(f, "ui/src/scenes/newyear/tower.tsx#lines").added, piece(f, "ui/src/scenes/newyear/tower.tsx#lines").removed], [12, 11]);
+  assert.ok(!f.pieces.some((p) => /top of file/.test(p.name)));
+  assert.deepEqual([f.unfollowed, f.callersCut], [[], []]);
+});
