@@ -2,23 +2,38 @@
 // (one stop: shared/walkthrough.ts, walkSize) gets a small map of its stars, what changed, the
 // pieces with their file and line, what to watch for, a line to say and one question to check
 // yourself. A larger one gets its stops in order, each opening to its words: its map is the
-// full-screen page, which opens from the head of this card once it's there.
+// full-screen page (Walkthrough.tsx). Open the map, in the head of either card, opens that page
+// over the app; a larger one asked for from this page opens it by itself once it's built, unless
+// you're in the middle of something, and the card stays in the conversation as the record.
 //
 // The card says plainly what's true of what it shows: that it's still being built, that the build
 // came to nothing, that its stops didn't pass the check (and on what), that the branch has moved on
 // since, that uncommitted edits aren't in it, and always that the words are a model's reading of
 // the diff. Where a walkthrough stands is read by walks.ts, which hears when a build ends.
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { piecesOf, type Stop, type WalkStatus, type Walkthrough } from "../../../src/shared/walkthrough.ts";
 import { Banner, Bone, Button, Disclosure, LinkButton, Plate, Skeleton, Spinner } from "../parts/parts.tsx";
+import { OverlayBoundary } from "../components/ErrorBoundary.tsx";
+import { inFront } from "../hooks/useModal.ts";
 import { errorText } from "../services/api.service.ts";
+import { lazyView } from "../services/build.service.ts";
 import { plural, shortModel, when } from "../utils/format.ts";
 import { skyOf, starRadius, type Sky, type Star } from "./layout.ts";
 import { SmallMap } from "./SmallMap.tsx";
 import type { WalkAt } from "./walked.ts";
-import { buildAgain, loadWalk, stopWalk, useWalk } from "./walks.ts";
+import { buildAgain, loadWalk, stopWalk, useWalk, wantsMap } from "./walks.ts";
 import "../styles/walkthrough.css";
+
+const Page = lazyView(() => import("./Walkthrough.tsx").then((m) => ({ default: m.Walkthrough })));
+
+// Whether the page is yours to cover just now: nothing else is open over it, and you aren't part-way through typing something.
+function free(): boolean {
+  if (!inFront(document.body) || document.querySelector('[role="dialog"], [role="alertdialog"]')) return false; // (a game's haze covers the page too)
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement) || !el.matches("input, textarea, select, [contenteditable]")) return true;
+  return !("value" in el ? String((el as HTMLInputElement).value) : el.textContent ?? "").trim();
+}
 
 // The words name functions as `name()`, and anything else that's code between backticks: both are set as code.
 const CODE = /(`[^`\n]+`|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(\))/g;
@@ -54,7 +69,7 @@ function Pieces({ stars }: { stars: readonly Star[] }) {
 
 // What a stop says, whichever card it's on: what it's for, what to watch for, the line to say, and
 // the question with its answer behind a press.
-function StopWords({ stop, say }: { stop: Stop; say: boolean }) {
+export function StopWords({ stop, say }: { stop: Stop; say: boolean }) {
   return (
     <>
       <p className="walk-words"><Words text={stop.words} /></p>
@@ -78,7 +93,7 @@ function StopWords({ stop, say }: { stop: Stop; say: boolean }) {
   );
 }
 
-function NotInStop({ w }: { w: Walkthrough }) {
+export function NotInStop({ w }: { w: Walkthrough }) {
   if (!w.notInStop.length) return null;
   return (
     <div>
@@ -124,7 +139,7 @@ function Large({ w }: { w: Walkthrough }) {
 }
 
 // What's true of the walkthrough shown, said above it.
-function Says({ s, w, busy, onBuild }: { s: WalkStatus; w: Walkthrough; busy: boolean; onBuild: (again: boolean) => void }) {
+export function Says({ s, w, busy, onBuild }: { s: WalkStatus; w: Walkthrough; busy: boolean; onBuild: (again: boolean) => void }) {
   const building = s.state === "building";
   const again = (anew: boolean, words: string) => <Button small disabled={busy || building} onClick={() => onBuild(anew)}>{words}</Button>;
   return (
@@ -155,13 +170,21 @@ function Says({ s, w, busy, onBuild }: { s: WalkStatus; w: Walkthrough; busy: bo
   );
 }
 
-/** at: the folder whose branch it walks through. branch: its name, for what's said before the camp answers. */
-export function Card({ at, branch }: { at: WalkAt; branch: string }) {
+/** at: the folder whose branch it walks through. branch: its name, for what's said before the camp
+ *  answers. step: the Push or Open a PR the camp offered for this folder at the end of the run the
+ *  card is under, as the conversation draws it: the page has the same button. */
+export function Card({ at, branch, step }: { at: WalkAt; branch: string; step?: ReactNode }) {
   const seen = useWalk(at);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [map, setMap] = useState(false);
   const s = seen?.status, w = s?.walkthrough;
   const sky = useMemo(() => (w ? skyOf(w.stops, w.facts) : null), [w]);
+  const small = !!w && w.size === "card" && w.stops.length === 1;
+  // A larger change, asked for from this page a moment ago: its map opens once it's here. Not on an
+  // earlier commit's, shown while the one asked for is built. And asked once: a small one uses the ask up too.
+  const ready = !!w && s?.state !== "building" && !s?.behind;
+  useEffect(() => { if (ready && wantsMap(at) && !small && free()) setMap(true); }, [ready, w?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = async (what: () => Promise<unknown>) => {
     setBusy(true); setNote("");
@@ -169,9 +192,14 @@ export function Card({ at, branch }: { at: WalkAt; branch: string }) {
     setBusy(false);
   };
   const build = (again: boolean) => void act(() => buildAgain(at, again));
-  const frame = (o: { title: ReactNode; status?: "run" | "wait" | "done" | "fail" | "idle"; label?: string; foot?: ReactNode; children: ReactNode }) => (
-    <Plate className="walk" no="Walkthrough" title={o.title} status={o.status} statusLabel={o.label} foot={o.foot}>
+  const frame = (o: { title: ReactNode; status?: "run" | "wait" | "done" | "fail" | "idle"; label?: string; action?: ReactNode; foot?: ReactNode; children: ReactNode }) => (
+    <Plate className="walk" no="Walkthrough" title={o.title} status={o.status} statusLabel={o.label} action={o.action} foot={o.foot}>
       <div className="walk-body">{o.children}{note && <p className="walk-note" role="alert">{note}</p>}</div>
+      {map && ( // (not held on its way out, as an overlay drawn in place is: it's drawn on the body, where that wouldn't reach it)
+        <OverlayBoundary name="The walkthrough" onClose={() => setMap(false)}>
+          <Page at={at} branch={branch} step={step} onClose={() => setMap(false)} />
+        </OverlayBoundary>
+      )}
     </Plate>
   );
 
@@ -208,6 +236,7 @@ export function Card({ at, branch }: { at: WalkAt; branch: string }) {
   return frame({
     title: w.title, status: !w.checked ? "wait" : s.state === "building" ? "run" : "done",
     label: !w.checked ? "Not checked" : s.state === "building" ? "Building again" : "Checked against the diff",
+    action: <Button small icon="constellation" title="The change as a map you step through, over the whole page" onClick={() => setMap(true)}>Open the map</Button>,
     foot: (
       <div className="walk-foot">
         <span className="walk-quiet">A model's reading of the diff. The names are checked against the change; the sentences aren't.</span>
@@ -217,7 +246,7 @@ export function Card({ at, branch }: { at: WalkAt; branch: string }) {
     ),
     children: <>
       <Says s={s} w={w} busy={busy} onBuild={build} />
-      {w.size === "card" && w.stops.length === 1 && sky ? <Small w={w} sky={sky} /> : <Large w={w} />}
+      {small && sky ? <Small w={w} sky={sky} /> : <Large w={w} />}
     </>,
   });
 }

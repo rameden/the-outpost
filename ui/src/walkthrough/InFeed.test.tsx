@@ -4,9 +4,11 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Walked, WalkStatus } from "../../../src/shared/walkthrough.ts";
 import { StatusLine } from "../components/StatusLine.tsx";
+import { WALK_CHANGED } from "../services/bus.service.ts";
 import { forgetSends } from "../services/sendonce.service.ts";
+import { Button, TextArea } from "../parts/parts.tsx";
 import { WalkButton, WalkCards } from "./InFeed.tsx";
-import { SMALL, status } from "./walkthrough.fixtures.ts";
+import { LARGE, SMALL, status } from "./walkthrough.fixtures.ts";
 import { forgetWalkedForTests, knownWalks, walkThrough } from "./walked.ts";
 import { forgetWalksForTests as forgetStands } from "./walks.ts";
 
@@ -78,4 +80,108 @@ test("a branch that can't be walked through says why, and the button stays", asy
   expect(await screen.findByText(refuse)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Walk through" })).toBeTruthy();
   expect(screen.queryByRole("heading")).toBeNull();
+});
+
+test("a larger change asked for here opens its map once it's ready, and a small one stays a card", async () => {
+  now = status(LARGE);
+  render(<Run id="run2" />);
+  fireEvent.click(screen.getByRole("button", { name: "Walk through" }));
+  const page = await screen.findByRole("dialog", { name: /^Walkthrough of steady-rigs/ });
+  expect(page.textContent).toContain("Stop 1 of 2");
+  // Closed, it's the card that's left, and it doesn't open again by itself.
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  await act(async () => {});
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "Open the map" })).toBeTruthy();
+  cleanup(); forgetWalksForTests(); forgetSends();
+
+  now = status(SMALL);
+  render(<Run id="run2" />);
+  fireEvent.click(screen.getByRole("button", { name: "Walk through" }));
+  expect(await screen.findByRole("heading", { name: /The tally counts by a step/ })).toBeTruthy();
+  await act(async () => {});
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("it opens once it's built, however long that took, and not over what you're typing", async () => {
+  // Asked: the camp is building it. Done, the camp says so, and the map opens.
+  now = status(undefined, { state: "building", branch: "steady-rigs" });
+  render(<><Run id="run2" /><TextArea aria-label="Message" defaultValue="" /></>);
+  fireEvent.click(screen.getByRole("button", { name: "Walk through" }));
+  expect(await screen.findByRole("status")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  now = status(LARGE);
+  await act(async () => { window.dispatchEvent(new Event(WALK_CHANGED)); });
+  expect(await screen.findByRole("dialog", { name: /^Walkthrough of steady-rigs/ })).toBeTruthy();
+  cleanup(); forgetWalksForTests(); forgetSends();
+
+  // Part-way through a message when it's ready: the card is there, and the map waits to be opened.
+  now = status(undefined, { state: "building", branch: "steady-rigs" });
+  render(<><Run id="run2" /><TextArea aria-label="Message" defaultValue="" /></>);
+  fireEvent.click(screen.getByRole("button", { name: "Walk through" }));
+  await screen.findByRole("status");
+  const box = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+  box.focus(); fireEvent.change(box, { target: { value: "and one more thing" } });
+  now = status(LARGE);
+  await act(async () => { window.dispatchEvent(new Event(WALK_CHANGED)); });
+  expect(await screen.findByRole("button", { name: "Open the map" })).toBeTruthy();
+  await act(async () => {});
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a card that's there after a reload doesn't open its map: only one asked for in this page does", async () => {
+  now = status(LARGE);
+  knownWalks([{ id: "c1", walks: [{ ...WALK, branch: "steady-rigs" }] }]);
+  render(<Run id="run2" />);
+  expect(await screen.findByRole("button", { name: "Open the map" })).toBeTruthy();
+  await act(async () => {});
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the run's next step goes to the card of the folder it's for, and from there onto its page", async () => {
+  now = status(LARGE);
+  knownWalks([{ id: "c1", walks: [{ ...WALK, branch: "steady-rigs" }] }]);
+  const push = <Button variant="primary">Push</Button>;
+  const { rerender } = render(<WalkCards thread="c1" after="run2" step={{ at: AT, button: push }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open the map" }));
+  expect((await screen.findByRole("dialog")).querySelector(".walk-top")!.textContent).toContain("Push");
+  // A step for another folder, or none (the conversation moved on), isn't on this walkthrough's page.
+  for (const other of [{ link: "web", path: "/r/elsewhere" }, { link: "api", path: AT.path }]) {
+    rerender(<WalkCards thread="c1" after="run2" step={{ at: other, button: push }} />);
+    expect(screen.getByRole("dialog").querySelector(".walk-top")!.textContent).not.toContain("Push");
+  }
+  rerender(<WalkCards thread="c1" after="run2" step={false} />);
+  expect(screen.getByRole("dialog").querySelector(".walk-top")!.textContent).not.toContain("Push");
+});
+
+test("it doesn't open on an earlier commit's walkthrough while the one asked for is built, and opens when that's here", async () => {
+  now = status(LARGE, { state: "building", behind: true, head: "c".repeat(40) });
+  render(<Run id="run2" />);
+  fireEvent.click(screen.getByRole("button", { name: "Walk through" }));
+  expect(await screen.findByRole("button", { name: "Open the map" })).toBeTruthy(); // the earlier one is there to read
+  await act(async () => {});
+  expect(screen.queryByRole("dialog")).toBeNull();
+  now = status({ ...LARGE, id: "walk-c", head: "c".repeat(40) });
+  await act(async () => { window.dispatchEvent(new Event(WALK_CHANGED)); });
+  expect((await screen.findByRole("dialog", { name: /^Walkthrough of steady-rigs/ })).textContent).toContain("steady-rigs at ccccccc");
+});
+
+test("it doesn't open over another dialog, and a small walkthrough uses the ask up: one built again larger doesn't open unasked", async () => {
+  now = status(LARGE);
+  const { unmount } = render(<><Run id="run2" /><div role="dialog" aria-label="Settings" /></>);
+  fireEvent.click(screen.getByRole("button", { name: "Walk through" }));
+  expect(await screen.findByRole("button", { name: "Open the map" })).toBeTruthy();
+  await act(async () => {});
+  expect(screen.getAllByRole("dialog")).toHaveLength(1); // only the one that was there
+  unmount(); forgetWalksForTests(); forgetSends();
+
+  now = status(SMALL);
+  render(<Run id="run2" />);
+  fireEvent.click(screen.getByRole("button", { name: "Walk through" }));
+  expect(await screen.findByRole("heading", { name: /The tally counts by a step/ })).toBeTruthy();
+  now = status({ ...LARGE, branch: "by-step" });
+  await act(async () => { window.dispatchEvent(new Event(WALK_CHANGED)); });
+  expect(await screen.findByRole("heading", { name: /Rigs hold their level/ })).toBeTruthy();
+  await act(async () => {});
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

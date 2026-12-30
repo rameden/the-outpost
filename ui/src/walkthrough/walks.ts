@@ -57,6 +57,17 @@ export function useWalk(at: WalkAt): WalkSeen | null {
 }
 
 // ---- Asking for one
+// Asked for in this page, and when: a larger one's card opens its map once it's built (Card.tsx),
+// for a while. Asked long ago, or in a page since reloaded, it waits to be opened.
+const asked = new Map<string, number>();
+const ASKED_MS = 15 * 60_000;
+/** Whether this folder's walkthrough was asked for here a moment ago and hasn't opened its map yet. Asked once: true once. */
+export function wantsMap(at: WalkAt): boolean {
+  const when = asked.get(keyOf(at));
+  asked.delete(keyOf(at));
+  return when !== undefined && Date.now() - when < ASKED_MS;
+}
+
 type Answer = WalkStatus & { ok: true; walk?: Walked };
 /** walked.ts's walkThrough(), once this is here. */
 export async function askWalk(o: WalkAsk): Promise<Walked | undefined> {
@@ -64,7 +75,7 @@ export async function askWalk(o: WalkAsk): Promise<Walked | undefined> {
     thread: o.thread, ...(o.after ? { after: o.after } : {}), ...(o.at ? { link: o.at.link, path: o.at.path } : o.folder ? { link: o.folder } : {}), ...(o.again ? { again: true } : {}),
   }, SAME_TWICE); // (asked again after a new commit, it's wanted afresh)
   const { ok: _ok, walk, ...status } = r;
-  if (walk) { put(walk, { status }); noteWalk(o.thread, walk); }
+  if (walk) { asked.set(keyOf(walk), Date.now()); put(walk, { status }); noteWalk(o.thread, walk); }
   return walk;
 }
 /** Build a folder's walkthrough again, from its card: for the branch's newest commit, or (again) anew for the one it has. */
@@ -75,4 +86,4 @@ export async function buildAgain(at: WalkAt, again: boolean): Promise<void> {
 /** Stop what's being built in the folder. */
 export const stopWalk = (at: WalkAt) => api<{ ok: boolean }>("/api/walkthrough", { link: at.link, path: at.path, action: "stop" });
 
-export const forgetWalksForTests = () => { seen.clear(); shown.clear(); asking.clear(); };
+export const forgetWalksForTests = () => { seen.clear(); shown.clear(); asking.clear(); asked.clear(); };

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { WalkStatus } from "../../../src/shared/walkthrough.ts";
 import { WALK_CHANGED } from "../services/bus.service.ts";
 import { forgetSends } from "../services/sendonce.service.ts";
+import { Button } from "../parts/parts.tsx";
 import { Card } from "./Card.tsx";
 import { LARGE, SMALL, status } from "./walkthrough.fixtures.ts";
 import { forgetWalkedForTests } from "./walked.ts";
@@ -69,7 +70,43 @@ test("a small change: its map, what changed and where, what to watch for, a line
   expect(screen.getByText(/^by-step at bbbbbbb · Built 12\/29\/2026/).textContent).toContain("haiku-5-5 · 1 stop · 3 files, +18 −3");
   for (const not of [/Not checked/, /Behind the branch/, /uncommitted/, /Not in a stop/]) expect(screen.queryByText(not)).toBeNull();
   expect(screen.queryByRole("button", { name: /Build it/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /Open the map/ })).toBeNull(); // the full-screen page isn't here yet
+  expect(screen.queryByRole("dialog")).toBeNull(); // the card is the whole of it until the map is asked for
+});
+
+test("Open the map, on a small card and a larger one, opens the full-screen page over everything, and the card stays as the record", async () => {
+  for (const [w, title] of [[SMALL, /The tally counts by a step/], [LARGE, /Rigs hold their level and end at once/]] as const) {
+    await show(status(w));
+    expect(screen.queryByRole("dialog")).toBeNull(); // a card that's only shown opens nothing by itself
+    fireEvent.click(screen.getByRole("button", { name: "Open the map" }));
+    const page = await screen.findByRole("dialog", { name: `Walkthrough of ${w.branch}: the change as a map, stop by stop` });
+    expect(page.parentElement).toBe(document.body);
+    expect(within(page).getByRole("group", { name: /^The map of the change/ })).toBeTruthy();
+    expect(within(page).getByRole("complementary", { name: `Stop 1 of ${w.stops.length}` })).toBeTruthy();
+    expect(calls.map((c) => c.url)).toEqual([GET]); // the page reads what the card read: nothing is asked for twice
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await act(async () => {});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("heading", { name: title })).toBeTruthy();
+    cleanup(); forgetWalksForTests(); calls.length = 0;
+  }
+});
+
+test("the next step the card was handed is on its page, and not on the card", async () => {
+  now = status(LARGE);
+  render(<Card at={AT} branch="steady-rigs" step={<Button variant="primary">Push</Button>} />);
+  await act(async () => {});
+  expect(screen.queryByRole("button", { name: "Push" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Open the map" }));
+  expect(within(await screen.findByRole("dialog")).getByRole("button", { name: "Push" })).toBeTruthy();
+});
+
+test("while it's built, failed or not there, there's no map to open", async () => {
+  await show(status(undefined, { state: "building" }));
+  expect(screen.queryByRole("button", { name: "Open the map" })).toBeNull();
+  await changed(status(undefined, { error: "The model's answer wasn't stops." }));
+  expect(screen.queryByRole("button", { name: "Open the map" })).toBeNull();
+  await changed(status(SMALL));
+  expect(screen.getByRole("button", { name: "Open the map" })).toBeTruthy();
 });
 
 test("a larger change: its stops in order, each with its title and its line to say, opening to its words; then what's in no stop", async () => {

@@ -1,8 +1,9 @@
 // Two made-up walkthroughs for the tests beside this: a small change (one stop, three files: a
 // card with a map) and a larger one (two stops over seven files, with a function that has an edit
-// in each, a hub three pieces share, more callers than a folded map draws, and a lock file in no stop).
+// in each, a hub three pieces share, more callers than a folded map draws, the same lines added to
+// three scenes, and a lock file in no stop).
 
-import type { Caller, Edit, Facts, Hub, Piece, PieceKind, PieceState, Stop, Use, WalkStatus, Walkthrough } from "../../../src/shared/walkthrough.ts";
+import type { Caller, Edit, Facts, Hub, Piece, PieceKind, PieceState, Repeat, Stop, Use, WalkStatus, Walkthrough } from "../../../src/shared/walkthrough.ts";
 
 const HEAD = "b".repeat(40), BASE = "a".repeat(40);
 
@@ -18,6 +19,9 @@ export function piece(file: string, name: string, kind: PieceKind, state: PieceS
 const use = (from: string, to: string): Use => ({ from, to, lines: [1], by: "imports" });
 const caller = (file: string, name: string, uses: string[], kind: PieceKind = "function", test = false): Caller => ({ name, file, line: 12, kind, test, uses, by: "imports" });
 const hub = (file: string, name: string, users: string[], kind: PieceKind = "function"): Hub => ({ id: `hub:${file}#${name}`, name, file, line: 23, kind, users, by: "imports" });
+const repeat = (lines: string[], places: [file: string, name: string, edit: number][]): Repeat => ({
+  id: "repeat:1", lines, test: false, places: places.map(([file, name, n]) => ({ file, piece: `${file}#${name}`, edit: `${file}#${name}@${n}`, line: 44, count: lines.length })),
+});
 const facts = (pieces: Piece[], more: Partial<Facts> = {}): Facts => ({
   base: BASE, head: HEAD, files: new Set(pieces.map((p) => p.file)).size, added: pieces.reduce((n, p) => n + p.added, 0), removed: pieces.reduce((n, p) => n + p.removed, 0),
   moved: [], pieces, uses: [], callers: [], hubs: [], repeats: [], unfollowed: [], callersCut: [], ...more,
@@ -86,6 +90,8 @@ export const LARGE_FACTS = facts(largePieces, {
     hub(S, "PX", [`${C}#CatapultScene`, `${G}#GhostTrainScene`], "constant"),          // two users: not on a folded map
     hub(S, "Stage", [`${C}#CatapultScene`, `${G}#GhostTrainScene`, `${C}#arm`], "type"), // a type: not on a folded map
   ],
+  // The ending is the same three lines in each scene: nothing uses anything, and it's one edit all the same.
+  repeats: [repeat(["if (!place) {", "  done();", "}"], [[C, "CatapultScene", 2], [G, "GhostTrainScene", 2], [W, "TowerScene", 1]])],
 });
 export const LARGE: Walkthrough = kept({
   title: "Rigs hold their level and end at once", branch: "steady-rigs", size: "page", facts: LARGE_FACTS,
