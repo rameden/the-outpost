@@ -1,5 +1,6 @@
 // Slack through the server, as the page asks for it (src/routes/slackmcp.routes.ts): whether it
-// can be read, your channels, a channel, a thread and a search. Slack's MCP server is a stand-in
+// can be read, your channels, a channel, a thread and a search, and a reply posted to a linked
+// thread or saved as a draft, once for one press. Slack's MCP server is a stand-in
 // in this process (tests/fixtures/http-mcp-server.mjs with slackmcp.fixtures.ts's answers), which
 // the outpost is told is Slack's by SLACK_MCP_TEST_HOST. One outpost has it in camp/mcp.json;
 // another has no Slack server at all.
@@ -48,7 +49,11 @@ test("the routes are behind the key, and each is a GET", async () => {
 });
 
 test("status, then your channels and channels found by name, as rows", async () => {
-  assert.deepEqual((await s.get("/api/slack/status")).json, { state: "connected", server: "slack" });
+  const status = (await s.get("/api/slack/status")).json;
+  assert.deepEqual([status.state, status.server], ["connected", "slack"]);
+  // This outpost's entry has no allowWrite: the status says a reply can't be posted from here, and what to change.
+  assert.deepEqual([status.post.ok, status.post.lacks, status.draft.lacks], [false, "allowWrite", "allowWrite"]);
+  assert.match(status.post.why, /doesn't have "allowWrite": true, so nothing is posted from here/);
   const mine = await s.get("/api/slack/channels");
   assert.equal(mine.status, 200, mine.text);
   assert.deepEqual(mine.json.rows.map((c: any) => [c.id, c.name, c.kind, c.archived]), [["C01HARB0UR", "harbour", "public", false], ["C02LAMPR00M", "lamp-room", "private", false], ["C03OLDP1ER", "old-pier", "public", true]]);
@@ -199,6 +204,70 @@ test("the linked-thread routes are behind the key, refuse what isn't a thread or
   assert.equal((await s.post("/api/slack/link", { conversation: "no-such-one", channel: "C01HARB0UR", ts: THREAD_TS })).status, 404);
   assert.equal((await s.post("/api/slack/attach", { channel: "C01HARB0UR", ts: THREAD_TS, since: "yesterday" })).status, 400);
   assert.equal(calls().length, before);
+});
+
+// ---------- Posting ----------
+// An outpost whose entry lets changes through. A conversation there with the harbour thread linked,
+// read to the crew as far as its newest reply.
+const writing = enterSandbox("routes-slackmcp-writes");
+writeFileSync(join(writing, "camp/mcp.json"), JSON.stringify({ servers: { slack: { url: slack.url, agents: [], allowWrite: true } } }));
+const w = await startRouteServer(writing, { SLACK_MCP_TEST_HOST: new URL(slack.url).host });
+const posts = () => (slack.seen.calls as { name: string; args: any }[]).filter((c) => c.name === "slack_send_message");
+const withThread = async () => {
+  const file = await w.post("/api/slack/attach", { channel: "C01HARB0UR", ts: THREAD_TS });
+  assert.equal(file.status, 200, file.text);
+  const sent = await w.post("/api/send", { text: "@quartermaster what did they decide about the tide tables?", attachments: [{ kind: "file", name: file.json.name, path: file.json.path }] });
+  assert.equal(sent.status, 200, sent.text);
+  for (let i = 0; i < 100; i++) { if ((await w.get(`/api/slack/linked?conversation=${sent.json.thread}`)).status !== 404) break; await sleep(50); }
+  return sent.json.thread as string;
+};
+
+test("the status says a reply can be posted where the entry allows it, and that it can't with no Slack server", async () => {
+  assert.deepEqual((await w.get("/api/slack/status")).json, { state: "connected", server: "slack", post: { ok: true }, draft: { ok: true } });
+  const without = (await none.get("/api/slack/status")).json;
+  assert.deepEqual([without.state, without.post.ok, without.post.lacks], ["none", false, "server"]);
+});
+
+test("a reply posted twice with one key (a double click) is one message in Slack; readTo moves past it and nothing counts as new", async () => {
+  const conversation = await withThread();
+  const before = posts().length;
+  const body = JSON.stringify({ conversation, channel: "C01HARB0UR", ts: THREAD_TS, text: "Printed one. It's on the board by the slip." });
+  const press = () => w.send("POST", "/api/slack/post", { body, headers: { "x-idempotency-key": "press-post-0001" } });
+  const [one, two] = await Promise.all([press(), press()]);
+  assert.deepEqual([one.status, two.status], [200, 200], one.text + two.text);
+  assert.equal(posts().length, before + 1, "one message");
+  assert.deepEqual(posts().at(-1)!.args, { channel_id: "C01HARB0UR", message: "Printed one. It's on the board by the slip.", thread_ts: THREAD_TS });
+  assert.deepEqual(two.json, one.json);
+  assert.equal(one.json.posted, true);
+  assert.match(one.json.permalink, new RegExp(`^https://quay\\.slack\\.com/archives/C01HARB0UR/p\\d{16}\\?thread_ts=${THREAD_TS.replace(".", "\\.")}&cid=C01HARB0UR$`));
+  assert.deepEqual(one.json.threads.map((l: any) => l.readTo), [one.json.ts]);
+  assert.equal((await w.get(`/api/slack/new?conversation=${conversation}&channel=C01HARB0UR&ts=${THREAD_TS}`)).json.new, 0);
+  // Pressed again later (a new key): that's a second reply, as asked.
+  assert.equal((await w.send("POST", "/api/slack/post", { body, headers: { "x-idempotency-key": "press-post-0002" } })).status, 200);
+  assert.equal(posts().length, before + 2);
+  later.length = 0;
+});
+
+test("a draft is saved once for one key and a second draft in the channel is refused in plain words; what can't be posted is refused before Slack is asked", async () => {
+  const conversation = await withThread();
+  const at = { conversation, channel: "C01HARB0UR", ts: THREAD_TS };
+  const body = JSON.stringify({ ...at, text: "A draft for later." });
+  const press = () => w.send("POST", "/api/slack/draft", { body, headers: { "x-idempotency-key": "press-draft-0001" } });
+  const [one, two] = await Promise.all([press(), press()]);
+  assert.deepEqual([one.status, one.json, two.json], [200, { drafted: true, link: "https://app.slack.com/client/T01QUAY0000/C01HARB0UR" }, { drafted: true, link: "https://app.slack.com/client/T01QUAY0000/C01HARB0UR" }], one.text);
+  const second = await w.post("/api/slack/draft", { ...at, text: "Another." });
+  assert.equal(second.status, 400, second.text);
+  assert.match(second.json.error, /^Slack keeps one draft for each channel, and #harbour already has one\./);
+
+  const before = slack.seen.calls.length;
+  for (const path of ["/api/slack/post", "/api/slack/draft"]) {
+    assert.deepEqual([(await w.post(path, { ...at, text: "x" }, null)).status, (await w.post(path, { ...at, text: "x" }, null)).json], [401, GATE], path);
+    assert.equal((await w.post(path, { ...at, text: "   " })).status, 400, path);
+    assert.equal((await w.post(path, { ...at, channel: "D01D1RECT00", text: "x" })).status, 400, path);
+    assert.equal((await w.post(path, { ...at, channel: "C02LAMPR00M", ts: LONE_TS, text: "x" })).status, 404, path);
+    assert.equal((await w.post(path, { ...at, conversation: "no-such-one", text: "x" })).status, 404, path);
+  }
+  assert.equal(slack.seen.calls.length, before, "Slack was asked nothing");
 });
 
 test("when Slack says to wait, the route answers 429 with how long, and doesn't ask again meanwhile", async () => {

@@ -82,3 +82,35 @@ export function slackLines(text: string, readers?: SlackReaders | null): string[
     return `- Slack message, with the thread under it if it has one, in channel ${l.channel} (${l.url}). Not a page to fetch: ${by} with the ${readers.server} connector's slack_read_thread tool: {channel_id: "${l.channel}", message_ts: "${l.threadTs ?? l.ts}"}.${reply}`;
   });
 }
+
+// ---------- Posting ----------
+// The two tools of Slack's server that write a message: one posts it, one saves it as a draft.
+// Both take { channel_id, message, thread_ts? }, and the message is standard Markdown.
+export const SLACK_POST_TOOL = "slack_send_message", SLACK_DRAFT_TOOL = "slack_send_message_draft";
+
+// What the card that asks you says when a crew member calls one of them, in place of the call's
+// raw arguments: where it goes (the channel by name when a thread linked to the conversation is
+// in it, the thread by its first line when it is the linked one), then the text as it will be
+// posted. Anything else the call carries (a broadcast to the channel, files) is listed under it,
+// so nothing rides along unseen. Undefined for any other tool, or for arguments that aren't laid
+// out as these tools take them: the card then shows the arguments as they came.
+export function slackPostCard(tool: string, input: unknown, links: readonly { channel: string; ts: string; name?: string; title?: string }[] = []): string | undefined {
+  if (tool !== SLACK_POST_TOOL && tool !== SLACK_DRAFT_TOOL) return undefined;
+  const a = input as Record<string, unknown> | null;
+  if (!a || typeof a !== "object" || typeof a.channel_id !== "string" || typeof a.message !== "string") return undefined;
+  if (a.thread_ts !== undefined && typeof a.thread_ts !== "string") return undefined;
+  const id = a.channel_id, name = links.find((l) => l.channel === id && l.name)?.name;
+  const linked = a.thread_ts ? links.find((l) => l.channel === id && l.ts === a.thread_ts) : undefined;
+  const channel = /^[UWD]/.test(id) ? `a direct message (${id})` : name ? `#${name}` : `the channel ${id}`;
+  const where = !a.thread_ts ? `In ${channel}, as a new message, not a reply`
+    : linked ? `In ${channel}, as a reply in the thread linked to this conversation${linked.title ? `: "${linked.title}"` : ""}`
+    : `In ${channel}, as a reply in a thread that isn't linked to this conversation (${a.thread_ts})`;
+  const rest = Object.entries(a).filter(([k, v]) => !["channel_id", "message", "thread_ts"].includes(k) && v !== undefined && v !== false && v !== null);
+  return [
+    tool === SLACK_DRAFT_TOOL ? "Saves a draft in Slack, as you. Nothing is posted." : "Posts to Slack, as you.",
+    `${where}.`,
+    "",
+    a.message,
+    ...(rest.length ? ["", `Also set: ${rest.map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(", ")}`] : []),
+  ].join("\n");
+}

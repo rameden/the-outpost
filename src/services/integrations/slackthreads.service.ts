@@ -128,6 +128,11 @@ export type Fresh = { new?: number; more?: boolean; replies?: number; at: number
 const CHECK_MS = 5 * 60_000, CHECK_MOST = 500;
 const checked = new Map<string, Fresh>();
 
+// What was counted for a thread is let go (slackpost.service.ts: a reply was just posted to it).
+export function forgetFresh(conversation: string, at: At) {
+  for (const key of checked.keys()) if (key.startsWith(`${conversation}\n${at.channel}\n${at.ts}\n`)) checked.delete(key);
+}
+
 // One read of a linked thread: what has been said in it since readTo. Answered from memory when
 // it was asked in the last five minutes, unless `now` (you asked from the chip's menu). What it
 // learns of the thread (its channel's name, its title) is filled in on the link. A wait Slack
