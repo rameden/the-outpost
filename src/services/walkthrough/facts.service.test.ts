@@ -381,6 +381,27 @@ test("a piece the server doesn't answer for keeps what its imports say; an old l
   assert.deepEqual(f.callers.map((c) => `${c.file}#${c.name} > ${c.uses.join(" ")} ${c.by}`), ["src/app.ts#run > src/store.ts#save imports", "src/app.ts#idle > src/store.ts#check server"]);
 });
 
+test("a worktree isn't the checkout the folder's server reads, so the server isn't asked about it and the imports' answers stand", async () => {
+  const dir = repo(SHOP_BASE, SHOP_HEAD);
+  const tree = `${dir}-tree`;
+  dirs.push(tree);
+  execFileSync("git", ["worktree", "add", "-q", "--detach", tree, "HEAD"], { cwd: dir, stdio: "ignore" });
+  let asked = 0;
+  // A server rooted at the folder's own checkout, which says nobody uses anything.
+  const navFor = async () => ({
+    lang: "typescript" as const, name: "TypeScript", root: dir, can: { definition: true, references: true, hover: false },
+    definition: async () => { asked++; return []; }, hover: async () => null, references: async () => { asked++; return []; },
+  });
+  const alone = await changeFacts(tree, "HEAD^", "HEAD");
+  assert.ok(alone.uses.length, "the imports place some uses in this change");
+  const there = await changeFacts(tree, "HEAD^", "HEAD", { navFor });
+  assert.equal(asked, 0);
+  assert.deepEqual([there.uses, there.callers, there.hubs], [alone.uses, alone.callers, alone.hubs]);
+  // The folder's own checkout is still the server's to answer for.
+  await changeFacts(dir, "HEAD^", "HEAD", { navFor });
+  assert.ok(asked > 0);
+});
+
 // ---------- Two pull requests from this repository ----------
 // #952 is one feature from the server to the page; #999 is many small fixes across scene files.
 // What's checked below was read off their diffs by hand. A checkout that doesn't have the commits

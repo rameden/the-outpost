@@ -21,6 +21,7 @@
 // No model, nothing kept on disk. What reads these is shared/walkthrough.ts.
 
 import { execFile } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { posix } from "node:path";
 import { promisify } from "node:util";
 import type { Caller, Edit, Facts, FoundBy, Hub, Piece, PieceKind, PieceState, Repeat, Use } from "../../shared/walkthrough.js";
@@ -568,12 +569,16 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   const atHead = async () => (await git(["rev-parse", "HEAD"]).catch(() => "")).trim() === headSha && !(await git(["status", "--porcelain", "--untracked-files=no"]).catch(() => "?")).trim();
   if (navFor && targets.size && (await atHead())) {
     const until = Date.now() + (o.serverMs ?? SERVER_MS);
+    // A server answers from the files under its own root: the folder's own checkout. Another checkout of
+    // the repository (a worktree) has its own files, at its own head, so there what the imports say stands.
+    const real = (path: string) => { try { return realpathSync.native(path); } catch { return path; } };
+    const here = real((await git(["rev-parse", "--show-toplevel"]).catch(() => "")).trim());
     const navs = new Map<ServerLang, Promise<Nav | null>>();
     const navOf = (file: string): Promise<Nav | null> => {
       const lang = serverLangOf(file);
       if (!lang) return Promise.resolve(null);
       let got = navs.get(lang);
-      if (!got) navs.set(lang, (got = navFor(lang).catch(() => null)));
+      if (!got) navs.set(lang, (got = navFor(lang).then((nav) => (nav && real(nav.root) === here ? nav : null), () => null)));
       return got;
     };
     // (The server's paths are real ones under its root; the head's are from the repository's top.)
