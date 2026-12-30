@@ -3,7 +3,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -123,6 +123,38 @@ test("a run working in the folder holds its files; one in a worktree of its own 
   const free = await withExpedition({ id: "exp-apart", workspaces: ws }, one);
   assert.deepEqual({ moved: free.moved, files: free.files }, { moved: 1, files: true });
   assert.equal(head(repo), head(away, "main"));
+});
+
+test("main checked out in a worktree whose folder isn't there (a disk that's away): left as it is, until git is told the worktree is gone", async () => {
+  // The folder goes onto a branch of its own, and main into a worktree somewhere else.
+  git(repo, "switch", "-q", "-c", "side");
+  const tree = join(temp("trees"), "main-tree");
+  git(repo, "worktree", "add", "-q", tree, "main");
+  pushed();
+  const was = head(repo, "main");
+  const there = await one();
+  assert.match(there.said.join("\n"), /main is 1 commit behind origin\/main, and it's checked out in the worktree \S+main-tree, so it was left as it is\./);
+
+  // Its folder away: git still has main down as checked out there, so main isn't moved under it.
+  renameSync(tree, `${tree}-away`);
+  const gone = await one();
+  assert.deepEqual({ ok: gone.ok, moved: gone.moved, left: gone.left }, { ok: true, moved: 0, left: true });
+  assert.match(gone.said.join("\n"), /main is 1 commit behind origin\/main, and git has it checked out in the worktree \S+main-tree, whose folder isn't there right now/);
+  assert.equal(head(repo, "main"), was);
+
+  // Back again: the worktree's own files are still at main, as they were left.
+  renameSync(`${tree}-away`, tree);
+  assert.equal(git(tree, "status", "--porcelain"), "");
+  assert.equal(head(tree), was);
+
+  // Gone for good, and git told so: main moves.
+  renameSync(tree, `${tree}-away`);
+  git(repo, "worktree", "prune");
+  const pruned = await one();
+  assert.match(pruned.said.join("\n"), /Moved main forward 1 commit, to origin\/main\./);
+  assert.equal(head(repo, "main"), head(away, "main"));
+  git(repo, "switch", "-q", "main");
+  git(repo, "branch", "-q", "-D", "side");
 });
 
 test("a remote that can't be reached: said, and nothing is taken to be up to date", async () => {
