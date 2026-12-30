@@ -41,8 +41,10 @@ import { askGit, fail, git, worktreesOf } from "./repos.service.js";
 //   branch  what the folder is on, "" for no branch
 //   moved   commits its branches moved forward, in all
 //   files   the folder's own files changed
+//   left    a branch that is behind its remote was left where it was (edits not committed, commits of
+//           its own, a run working there, checked out in a worktree): absent when none was
 //   said    what happened and what was left, a line each
-export type LinkCaughtUp = { link: string; ok: boolean; branch: string; moved: number; files: boolean; said: string[] };
+export type LinkCaughtUp = { link: string; ok: boolean; branch: string; moved: number; files: boolean; left?: boolean; said: string[] };
 
 const commits = (n: number) => plural(n, "commit");
 
@@ -100,13 +102,14 @@ async function catchUpLink(link: Link): Promise<LinkCaughtUp | null> {
   if (!existsSync(dir)) return null;
   const out: LinkCaughtUp = { link: link.name, ok: true, branch: "", moved: 0, files: false, said: [] };
   const say = (line: string) => { out.said.push(line); };
+  const leave = (line: string) => { out.left = true; say(line); }; // behind, and not moved
 
   // One branch, moved forward to `to` (a remote's). where: the folder it's checked out in, "" for none.
   const forward = async (name: string, to: string, where: string): Promise<void> => {
     const [ahead = 0, behind = 0] = (await git(dir, ["rev-list", "--left-right", "--count", `refs/heads/${name}...refs/remotes/${to}`])).split(/\s+/).map(Number);
     if (!behind) return say(`${name} is up to date with ${to}${ahead ? `, with ${commits(ahead)} of its own that aren't pushed` : ""}.`);
     const is = `${name} is ${commits(behind)} behind ${to}`;
-    if (ahead) return say(`${is} and has ${commits(ahead)} that ${to} doesn't, so it can't just move forward. It was left as it is.`);
+    if (ahead) return leave(`${is} and has ${commits(ahead)} that ${to} doesn't, so it can't just move forward. It was left as it is.`);
     if (!where) {
       // Counted just now with nothing of its own, so this is a fast-forward, and git makes it only if
       // the branch is still where it was counted.
@@ -115,16 +118,16 @@ async function catchUpLink(link: Link): Promise<LinkCaughtUp | null> {
       out.moved += behind;
       return say(`Moved ${name} forward ${commits(behind)}, to ${to}.`);
     }
-    if (!samePath(where, dir)) return say(`${is}, and it's checked out in the worktree ${where}, so it was left as it is.`);
+    if (!samePath(where, dir)) return leave(`${is}, and it's checked out in the worktree ${where}, so it was left as it is.`);
     // A run with a worktree of its own for this link isn't in these files.
     const here = runsIn(dir).filter((r) => { const ws = r.workspaces?.[link.name]; return !ws || samePath(ws.path, dir); });
-    if (here.length) return say(`${is}, but ${here.length > 1 ? `${here.length} ${word("expedition")}s are` : `${aWord("expedition")} is`} working in ${shown}, so its files were left as they are. Catch it up again when that's done.`);
-    if (beingChanged(dir)) return say(`${is}, but ${shown} is being changed right now, so its files were left as they are. Catch it up again in a moment.`);
-    if (await git(dir, ["status", "--porcelain", "--untracked-files=no"])) return say(`${is}, but ${shown} has edits that aren't committed, so its files were left as they are.`);
+    if (here.length) return leave(`${is}, but ${here.length > 1 ? `${here.length} ${word("expedition")}s are` : `${aWord("expedition")} is`} working in ${shown}, so its files were left as they are. Catch it up again when that's done.`);
+    if (beingChanged(dir)) return leave(`${is}, but ${shown} is being changed right now, so its files were left as they are. Catch it up again in a moment.`);
+    if (await git(dir, ["status", "--porcelain", "--untracked-files=no"])) return leave(`${is}, but ${shown} has edits that aren't committed, so its files were left as they are.`);
     try { await whileSwitching(dir, () => git(dir, ["merge", "--ff-only", "--quiet", `refs/remotes/${to}`])); }
     catch (e) {
       if (isGitCut(e)) throw e;
-      return say(`${is}, and git wouldn't move it forward: ${fail(e).message}`);
+      return leave(`${is}, and git wouldn't move it forward: ${fail(e).message}`);
     }
     out.moved += behind; out.files = true;
     say(`Moved ${name} forward ${commits(behind)}, to ${to}: ${shown} has the new files.`);

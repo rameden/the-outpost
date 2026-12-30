@@ -47,6 +47,9 @@ export type Facts = {
   css: (sheet: string, fontsAt: string) => string;
   fonts: string[];                     // those files' names, in FACES' order
   shot: (name: string, side: "light" | "dark") => Shot | null;      // a screenshot in docs/shots, if it's there
+  film: (file: string) => boolean;                                  // whether docs/films has that film
+  card: boolean;                                                    // whether docs/og.png, the picture a shared link shows, is there
+  ground: { light: string; dark: string };                          // the page's own colour (--bg) on each side
   heading: (doc: string, anchor: string) => boolean;                // whether docs/<doc> has that heading
 };
 
@@ -95,10 +98,12 @@ function colours(sheet: string, crew: readonly string[], palettes: readonly stri
   };
   const light = rule(tokens, ":root", "tokens.css"), dark = rule(tokens, ':root[data-theme="dark"]', "tokens.css");
   // What the stylesheet uses, each crew member's colour, and whatever those are themselves made from.
-  const used = new Set([...sheet.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]).concat(crew.map((id) => `--c-${id}`)));
+  // (A property the stylesheet sets for itself, such as where the film's stage sits, isn't the app's.)
+  const own = new Set([...sheet.replace(/\/\*[^]*?\*\//g, "").matchAll(/[{;\s](--[\w-]+)\s*:/g)].map((m) => m[1]));
+  const used = new Set([...sheet.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]).filter((name) => !own.has(name)).concat(crew.map((id) => `--c-${id}`)));
   for (const name of used) {
     const value = light.get(name);
-    if (value === undefined) throw new Error(`docs/site/site.css uses ${name}, which ui/src/styles/tokens.css doesn't set.`);
+    if (value === undefined) throw new Error(`The page's stylesheet (docs/site/*.css) uses ${name}, which ui/src/styles/tokens.css doesn't set.`);
     for (const m of value.matchAll(/var\((--[\w-]+)/g)) used.add(m[1]); // (a Set takes what's added as it's walked)
   }
   const block = (selector: string, from: Map<string, string>, scheme?: string) => {
@@ -116,6 +121,17 @@ function colours(sheet: string, crew: readonly string[], palettes: readonly stri
     swatches.push(swatch(id, day, false), swatch(id, night, true));
   }
   return [...out, ...swatches, ...crew.map((id) => `[data-who="${id}"] { color: var(--c-${id}); }`)].join("\n");
+}
+
+// The page's own colour on each side, as the app sets it.
+function ground(): { light: string; dark: string } {
+  const tokens = rules(read("ui/src/styles/tokens.css"));
+  const of = (selector: string) => {
+    const value = tokens.find(([s]) => s === selector)?.[1].get("--bg");
+    if (!value || !/^#[0-9a-f]{3,8}$/i.test(value)) throw new Error(`ui/src/styles/tokens.css sets no plain colour for --bg under "${selector}".`);
+    return value;
+  };
+  return { light: of(":root"), dark: of(':root[data-theme="dark"]') };
 }
 
 // ---------- The fonts ----------
@@ -187,6 +203,9 @@ export async function facts(): Promise<Facts> {
     css: (sheet, fontsAt) => `${fontCss(fontsAt)}\n${colours(sheet, crew, palettes.map((p) => p.id))}\n${sheet}`,
     fonts: faces.map((face) => face.file),
     shot,
+    film: (file) => /^[a-z0-9][a-z0-9-]*\.html$/.test(file) && existsSync(join(ROOT, "docs/films", file)),
+    card: existsSync(join(ROOT, "docs/og.png")),
+    ground: ground(),
     heading: (doc, anchor) => {
       if (!/^[\w-]+\.md$/.test(doc) || !existsSync(join(ROOT, "docs", doc))) return false;
       if (!headings.has(doc)) headings.set(doc, new Set([...read("docs", doc).matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => anchorOf(m[1]))));

@@ -1305,6 +1305,12 @@ tsx = swap(tsx, `      <Avatar crew="scribe" size={22} />
       <span>{words}{state === "ready" && onUse && <> <LinkButton inherit icon={false} onClick={onUse}>Use the Scribe's draft</LinkButton></>}</span>`,
   `      <Avatar crew="scribe" size={22} mark={mark} />
       <span>{words}{state === "ready" && onUse && <> <LinkButton inherit icon={false} onClick={onUse}>{\`Use the \${who}'s draft\`}</LinkButton></>}</span>`, "ScribeNote's mark and Use");
+// Provider tiles: a tile's pill in a tone of its own. Settings → Folders shows each linked folder as a
+// tile, and a folder that was left behind (live) or couldn't be caught up (bad) isn't "ok or not".
+tsx = swap(tsx, "  /** Connected or signed in: the pill turns good. */\n  ok?: boolean;\n  /** This one runs the crew: a 2px text-coloured edge. */",
+  "  /** Connected or signed in: the pill turns good. */\n  ok?: boolean;\n  /** App patch (parts-sync.ts). The pill's tone when ok's good or plain doesn't say it: live for one to look at, bad for one that failed. */\n  tone?: PillProps[\"tone\"];\n  /** This one runs the crew: a 2px text-coloured edge. */", "a provider tile's ok prop");
+tsx = swap(tsx, "            <Pill tone={t.ok ? \"done\" : \"plain\"}>{t.status}</Pill>", "            <Pill tone={t.tone ?? (t.ok ? \"done\" : \"plain\")}>{t.status}</Pill>", "a provider tile's pill");
+
 writeFileSync(partsAt, tsx);
 
 // The stylesheet.

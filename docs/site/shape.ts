@@ -14,6 +14,7 @@
 //       a crew member's name under the pack, by their handle (src/shared/packs.ts).
 //   {#crew} {#packs} {#palettes} {#steps}   ({#Crew}… to start a sentence)
 //       how many there are, as a word: "seven", "twelve", "five"; {#steps} is the install steps.
+//       In a section of the Promo page, {#beats} and {#reasons} are how many that section has.
 //   {pack starship}
 //       a theme pack's name.
 //   `npm start`   code, and   [[⌘K]]   a key.
@@ -22,7 +23,7 @@
 import type { PackCrewId } from "../../src/shared/packs.ts";
 
 // Where a link goes: a heading in the reference ("how-it-works.md#the-crew", a file in docs/, checked
-// to be there), a place on the page ("#crew"), or a full address.
+// to be there), a place on the page ("#crew"), the Tour ("tour", from the Promo page), or a full address.
 export type Link = { text: string; to: string };
 
 // A picture: a screenshot kept in docs/shots as <shot>-light.webp and <shot>-dark.webp, shown
@@ -31,8 +32,9 @@ export type Link = { text: string; to: string };
 // it should show. The page links the files and carries none of them: the build reads each one's
 // size, holds it to the limit for one picture (scripts/site-build.ts) and fails on a name that
 // isn't in docs/shots.
+// A screenshot may have a line under it, inside its frame (caption): where it was taken, say.
 export type Picture =
-  | { shot: string; alt: string; only?: "light" | "dark" }
+  | { shot: string; alt: string; only?: "light" | "dark"; caption?: string }
   | { todo: string };
 
 // A stop: one thing in an outpost. A picture, what it is in a sentence, why you'd use it in a
@@ -70,19 +72,49 @@ export type Tour = {
   foot: string;
 };
 
-// A section of the Promo page. One that isn't written yet is only its heading and its lede.
+// The Promo page's opening act: a film kept in docs/films, which the page frames with ?embed, pins
+// to the screen and plays with the scroll (docs/site/film.ts), with the section's own heading, lede
+// and buttons over its first frame. The page links the file and carries none of it; the build fails
+// on a name that isn't in docs/films.
+export type Film = {
+  file: string;                // "ground-to-sky.html"
+  title: string;               // the frame's name
+  said: string;                // what the film shows, for a reader who can't see it. Like a picture's alt, it isn't counted as the page's words
+  skip: Link;                  // the way past it
+  own: string;                 // the link to the film by itself, in the page's foot
+};
+
+// One of the beats of a run, on the Promo page: a word or two and a line.
+export type Beat = { title: string; line: string };
+
+// A reason you'd want an outpost, on the Promo page: a heading, a few sentences, and either a
+// picture beside them or a short list of lines under them. One with a picture is drawn across the
+// page; the others sit side by side.
+export type Reason = { title: string; text: string; picture?: Picture; lines?: string[] };
+
+// A section of the Promo page: its heading, then whichever of these it has, in this order.
+// {#beats} and {#reasons} in its words are how many it has.
 export type Section = {
   id: string;
   eyebrow: string;
   title: string;
-  lede: string;
-  picture?: Picture;           // under the lede
+  lede?: string;
+  film?: Film;                 // the opening act: the heading, lede, buttons and small line are set over it
+  acts?: Link[];               // buttons: the first is the one to press
+  small?: string;              // a small line under the buttons
+  picture?: Picture;
+  beats?: Beat[];
+  reasons?: Reason[];
   piece?: Piece;
   close?: string;
-  stub?: boolean;
 };
 
+// What the Promo page says of itself where it isn't read: its title, its description for a search
+// result, and the title and line of the card a link to it unfolds into.
+export type Head = { title: string; description: string; card: { title: string; description: string } };
+
 export type Promo = {
+  head: Head;
   sections: Section[];
   foot: string;
 };
