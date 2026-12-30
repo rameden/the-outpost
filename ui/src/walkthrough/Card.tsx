@@ -145,7 +145,7 @@ function Says({ s, w, busy, onBuild }: { s: WalkStatus; w: Walkthrough; busy: bo
       )}
       {!w.checked && w.failed.length > 0 && (
         <Disclosure summary={`What the check found (${w.failed.length})`}>
-          <ul className="walk-failed">{w.failed.map((f, i) => <li key={i}>{f}</li>)}</ul>
+          <ul className="walk-failed">{w.failed.map((f, i) => <li key={i}><Words text={f} /></li>)}</ul>
         </Disclosure>
       )}
       {!!s.uncommitted && (
@@ -203,6 +203,7 @@ export function Card({ at, branch }: { at: WalkAt; branch: string }) {
     </> });
   }
 
+  const first = w.took.firstFailed?.length ?? 0;
   const took = [`Built ${when(w.built)}`, shortModel(w.took.model), `${w.stops.length} ${plural(w.stops.length, "stop")}`, `${w.facts.files} ${plural(w.facts.files, "file")}, +${w.facts.added} −${w.facts.removed}`].filter(Boolean).join(" · ");
   return frame({
     title: w.title, status: !w.checked ? "wait" : s.state === "building" ? "run" : "done",
@@ -211,6 +212,7 @@ export function Card({ at, branch }: { at: WalkAt; branch: string }) {
       <div className="walk-foot">
         <span className="walk-quiet">A model's reading of the diff. The names are checked against the change; the sentences aren't.</span>
         <span className="walk-quiet">{w.branch} at {sha(w.head)} · {took}</span>
+        {w.checked && first > 0 && <span className="walk-quiet">This is the model's second answer: its first failed the check on {first} {plural(first, "point")}.</span>}
       </div>
     ),
     children: <>

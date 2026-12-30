@@ -347,6 +347,7 @@ test("what the first answer failed on is kept with what the build took, although
   const got = await builtWalkthrough(here);
   assert.deepEqual({ state: got.state, checked: got.walkthrough!.checked, failed: got.walkthrough!.failed, asks: got.walkthrough!.took.asks }, { state: "done", checked: true, failed: [], asks: 2 });
   assert.deepEqual(got.walkthrough!.took.firstFailed, ['Stop 1 ("Whole words") names shout, which the facts don\'t have as a piece, a hub or a caller.']);
+  assert.match(walkText(got), /^This is the model's second answer: its first failed the check on 1 point\.$/m);
   // One that passed first time has nothing to keep of it.
   r2.commit("greet.ts", louder("!"), "Louder");
   setStopsRunnerForTests(answering());

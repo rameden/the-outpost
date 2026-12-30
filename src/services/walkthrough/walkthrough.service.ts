@@ -252,6 +252,7 @@ export function walkText(s: WalkStatus): string {
   if (s.behind) out.push(`Behind: the branch is at ${s.head.slice(0, 10)} now, and this explains ${w.head.slice(0, 10)}.`);
   if (s.error) out.push(`Building it again came to nothing: ${s.error}`);
   if (!w.checked) out.push(`Unchecked: the stops didn't pass the check against the diff.`, ...w.failed.map((f) => `  - ${f}`));
+  if (w.checked && w.took.firstFailed?.length) out.push(`This is the model's second answer: its first failed the check on ${w.took.firstFailed.length} ${w.took.firstFailed.length === 1 ? "point" : "points"}.`);
   if (s.uncommitted) out.push(`${s.uncommitted} uncommitted ${s.uncommitted === 1 ? "file isn't" : "files aren't"} in it: a walkthrough explains commits.`);
   w.stops.forEach((stop, i) => {
     out.push("", `${i + 1}. ${stop.title}`, stop.words);

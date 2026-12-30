@@ -44,6 +44,10 @@
 .walk-stops > li:first-child > .pc-disc { border-top: 0; }
 .walk-stops .pc-disc__head { align-items: flex-start; }
 .walk-stops .pc-disc__mark { margin-top: 4px; }
+.walk-stops .pc-disc__head > .pc-meta { white-space: nowrap; padding-left: var(--space-3); }
+/* A stop's check question is a Disclosure inside the stop's own: the catalog's open mark reaches every mark
+   inside an open one, so the closed one inside is put back. (The catalog's rule wants a child selector.) */
+.walk .pc-disc[data-open] .pc-disc:not([data-open]) .pc-disc__mark { transform: none; color: var(--muted); }
 .walk-stop .pc-disc, .walk-one .pc-disc { border-top: 0; }
 .walk-stop .pc-disc__head, .walk-one .pc-disc__head { padding: 0; }
 .walk-stop .pc-disc__body, .walk-one .pc-disc__body { padding-top: var(--space-1); padding-bottom: 0; }

@@ -143,6 +143,15 @@ test("stops that failed the check are shown as they came, said to be unchecked, 
   expect(posts()).toEqual([{ ...AT, again: true }]); // anew, although this commit has one kept
 });
 
+test("a walkthrough that passed on the model's second answer says so, quietly, and one that passed first time doesn't", async () => {
+  await show(status(SMALL));
+  expect(screen.queryByText(/second answer/)).toBeNull();
+  cleanup(); forgetWalksForTests();
+  await show(status({ ...SMALL, took: { ...SMALL.took, asks: 2, firstFailed: ["Stop 1 has no line to say.", "Stop 1 names shout, which the facts don't have as a piece, a hub or a caller."] } }));
+  expect(screen.getByText("This is the model's second answer: its first failed the check on 2 points.")).toBeTruthy();
+  expect(screen.queryByText("Not checked.")).toBeNull();
+});
+
 test("behind the branch's head it says which commit it explains, and builds for the newest while the earlier one stays to read", async () => {
   await show(status(SMALL, { behind: true, head: head("c") }));
   const says = screen.getByText("Behind the branch.").closest(".pc-banner")!;
