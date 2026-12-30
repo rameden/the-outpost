@@ -7,7 +7,7 @@
 .pc-setrow__control input.pc-input.grow { width: 100%; max-width: none; flex: 1; }
 .checks { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
 .gcal-steps { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 4px; }
-/* A connector's card in its tile's panel (Settings → Connectors): what's under its name and note, a line to a row. */
+/* A connector's or a skill's card in its tile's panel (Settings → Connectors, Skills): what's under its name and note, a line to a row. */
 .conn-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; }
 .conn-body > .meta { margin: 0; }
 .conn-body > .meta code { overflow-wrap: anywhere; }

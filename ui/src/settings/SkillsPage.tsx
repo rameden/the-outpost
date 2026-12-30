@@ -13,6 +13,7 @@ import { Button, EmptyState, ProviderCard, ProviderTiles, type ProviderTileItem,
 import { Confirm } from "../components/Confirm.tsx";
 import { Presence } from "../components/Presence.tsx";
 import { SkillEditor } from "./SkillEditor.tsx";
+import type { Standing } from "../components/linked.ts";
 import { SkillStanding } from "../components/SkillCare.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { AlwaysOn, canFollow } from "./AlwaysOn.tsx";
@@ -34,7 +35,6 @@ type Skill = CampState["installedSkills"][number];
 // What a skill's tile says, the first of these that's so: who follows it always (who: the crew members
 // who could, so one who has since left isn't counted), that the curator has it as stale, that it's
 // pinned, and otherwise how much it's been used.
-type Standing = Pick<ProviderTileItem, "status" | "ok" | "tone">;
 export function standing(s: Pick<Skill, "owner" | "alwaysFor" | "createdBy" | "state" | "pinned" | "uses">, who: { id: string }[]): Standing {
   const on = who.filter((c) => s.alwaysFor?.includes(c.id)).length;
   if (on) return { status: s.owner !== "shared" ? "Always on" : on === who.length ? "Always on for all" : `Always on for ${on}`, ok: true };
@@ -47,7 +47,7 @@ export function standing(s: Pick<Skill, "owner" | "alwaysFor" | "createdBy" | "s
 function SkillCard({ S, s, onEdit, onRemove, refresh }: { S: CampState; s: Skill; onEdit: () => void; onRemove: () => void; refresh: () => void }) {
   return (
     <ProviderCard name={<><Icon name="bolt" /> {s.name}</>} note={s.description || "No description."}>
-      <div className="skill-body">
+      <div className="conn-body">
         <div className="meta"><code>{s.path}</code></div>
         {s.commands?.length > 0 && <div className="meta skill-commands">Runs without asking: {s.commands.map((c) => <code key={c}>{c}</code>)}</div>}
         <SkillStanding skill={s} refresh={refresh} />
