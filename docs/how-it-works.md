@@ -19,7 +19,7 @@ Ask a crew member for work outside its role and it declines in one line, naming 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="shots/run-dark.webp">
-  <img src="shots/run-light.webp" alt="A conversation in a demo outpost after a run. The plan shows three steps, each done by the Scout, the Scribe or the Warden, and below it the Scout's findings begin with a table of patterns." width="880">
+  <img src="shots/run-light.webp" alt="A conversation in a demo outpost after a run. The plan shows three steps, each done by the Scout, the Scribe or the Warden, and below it the Quartermaster's messages end with where the doc is and what the Warden asked for." width="880">
 </picture>
 
 *A finished plan in a demo outpost with made-up content: each step shows who did it and how it stands.*
@@ -30,7 +30,7 @@ The page opens on **Today** (the logo takes you back there, or `/today`): a gree
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="shots/today-dark.webp">
-  <img src="shots/today-light.webp" alt="The Today page of a demo outpost. A greeting, a few sentences on where things stand, the conversation you left off with a button to pick it back up, and three of your notes. The sidebar lists Projects, Tickets, Activity, Memory and Release notes." width="880">
+  <img src="shots/today-light.webp" alt="The Today page of a demo outpost. A greeting, a few sentences on where things stand, the conversation you left off with a button to pick it back up, and a plan waiting on your decision. The sidebar lists Projects, Tickets, Activity, Memory and All runs." width="880">
 </picture>
 
 *Today, in a demo outpost with made-up content.*

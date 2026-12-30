@@ -1,6 +1,8 @@
-/* The Tour's and the Promo page's stylesheet: one file for both, on the app's own look. Flat surfaces
-   with hairlines, the catalog's 4px and 8px corners, line marks, and a selection shown as a straight
-   2px edge. Three things are not in this file, because scripts/site-build.ts writes them in from the
+/* The Tour's and the Promo page's stylesheet: what both pages have, on the app's own look. What only
+   one of them has is in tour.css and promo.css, which the build adds after this for that page, so
+   neither carries the other's. Flat surfaces with hairlines, the catalog's 4px and 8px corners, line
+   marks, and a selection shown as a straight 2px edge. Three things are in none of these files, because
+   scripts/site-build.ts writes them in from the
    app's own (scripts/site-build/facts.ts): the colours (every var(--…) used here, for light, dark and
    the five palettes, from ui/src/styles/tokens.css and palettes.css), the fonts (FACES there, linked
    as files beside the page: use only those cuts, which are sans 400 and 600, display 700 and mono
@@ -62,6 +64,7 @@ code, kbd { font: 400 .88em var(--mono); background: var(--surface-2); border: 1
 .shot .chrome i { width: 10px; height: 10px; border-radius: 50%; background: var(--border-strong); }
 .shot img.for-dark, [data-theme="dark"] .shot img.for-light { display: none; }
 [data-theme="dark"] .shot img.for-dark { display: block; }
+.shot figcaption { padding: 9px 14px; border-top: 1px solid var(--border); font-size: 13.5px; color: var(--faint); }
 .todo-shot { display: grid; place-items: center; align-content: center; gap: 4px; min-height: 220px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--faint); font: 400 13px var(--mono); text-align: center; padding: 20px; }
 
 /* A crew member's mark: a line drawing in their colour, in a ring */
@@ -85,94 +88,11 @@ footer.foot { border-top: 1px solid var(--border); margin-top: 96px; padding: 28
 footer.foot .wrap { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; }
 footer.foot a { color: var(--muted); }
 
-/* ---------- The Promo page ---------- */
-.sec { padding: 72px 0 0; }
-.sec h1 { font-size: clamp(40px, 6vw, 68px); margin: 14px 0 18px; }
-.sec h2 { font-size: clamp(28px, 3.4vw, 38px); margin: 10px 0 12px; max-width: 30ch; }
-.sec .tag { display: inline-block; margin-top: 18px; }
-.sec .shot { margin-top: 32px; }
-.crew-row { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 28px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.crew-row div { padding: 20px 10px 18px; text-align: center; border-left: 1px solid var(--border); }
-.crew-row div:first-child { border-left: 0; }
-.crew-row b { display: block; margin-top: 10px; font: 700 16px var(--display); color: var(--text); }
-.crew-row small { display: block; font-size: 13.5px; color: var(--muted); line-height: 1.35; margin-top: 2px; }
-
-/* ---------- The Tour ---------- */
-.tour { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; align-items: start; }
-.rail { position: sticky; top: 84px; padding-top: 56px; }
-.rail ol { list-style: none; margin: 0; padding: 0; counter-reset: c; }
-.rail li a { counter-increment: c; display: grid; grid-template-columns: 22px 1fr; padding: 6px 0 6px 12px; border-left: 2px solid var(--border); color: var(--muted); text-decoration: none; font-size: 14.5px; line-height: 1.35; }
-.rail li a::before { content: counter(c); font: 400 12px var(--mono); color: var(--faint); padding-top: 2px; }
-.rail li a:hover { color: var(--text); }
-.rail li a.on { border-left-color: var(--accent); color: var(--text); font-weight: 600; }
-.rail .meta { display: block; margin-top: 18px; line-height: 1.6; }
-
-.tour-head { padding: 56px 0 8px; }
-.tour-head h1 { font-size: clamp(36px, 5vw, 54px); margin: 12px 0 14px; }
-
-.chapter { padding-top: 72px; }
-.chapter > header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; border-bottom: 1px solid var(--border-strong); padding-bottom: 12px; margin-bottom: 8px; }
-.chapter > header .num { font: 400 14px var(--mono); color: var(--accent-deep); }
-.chapter > header h2 { font-size: 30px; }
-.chapter > header .tag { margin-left: auto; }
-.chapter > .lede { font-size: 17.5px; margin: 16px 0 24px; }
-
-/* A stop: one picture, what, why, three bullets at most, one link */
-.stop { display: grid; grid-template-columns: 6fr 5fr; gap: 36px; align-items: start; padding: 28px 0; border-top: 1px solid var(--border); }
-.chapter > .lede + .stop { border-top: 0; padding-top: 4px; }
-.stop.flip > :first-child { order: 2; }
-.stop h3 { font-size: 22px; margin-bottom: 8px; }
-.stop p { color: var(--muted); }
-.stop p + p { margin-top: 8px; }
-.stop ul { margin: 12px 0 0; padding: 0 0 0 18px; color: var(--muted); font-size: 15px; }
-.stop ul li { margin: 4px 0; }
-.stop .more { display: inline-block; margin-top: 12px; font-size: 14.5px; font-weight: 600; }
-
-/* The crew: a pack to wear, and the seven */
-.packs { display: grid; grid-template-columns: repeat(6, 1fr); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
-.packs button { margin: -1px 0 0 -1px; padding: 9px 6px 7px; background: none; border: 0; border-top: 1px solid var(--border); border-left: 1px solid var(--border); border-bottom: 2px solid transparent; border-radius: 0; font: 600 14px var(--sans); color: var(--muted); }
-.packs button:hover { color: var(--text); background: var(--surface-2); }
-.packs button[aria-pressed="true"] { color: var(--text); background: var(--surface-2); border-bottom-color: var(--accent); }
-.packs-note { display: flex; gap: 6px 16px; flex-wrap: wrap; justify-content: space-between; margin: 8px 0 18px; }
-.crew { display: grid; grid-template-columns: repeat(2, 1fr); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; margin-bottom: 28px; }
-.crew article { display: grid; grid-template-columns: 40px 1fr; gap: 4px 14px; padding: 18px 20px; border-top: 1px solid var(--border); border-left: 1px solid var(--border); margin: -1px 0 0 -1px; }
-.crew article.lead { grid-column: 1 / -1; }
-.crew article > .mark { grid-row: 1 / span 3; }
-.crew article > :not(.mark) { grid-column: 2; }
-.crew h3 { font-size: 19px; color: var(--text); }
-.crew p { font-size: 15px; color: var(--muted); line-height: 1.5; }
-.crew p.wont { font-size: 14px; color: var(--faint); }
-.crew p.wont b { font: 400 11.5px var(--mono); letter-spacing: .05em; text-transform: uppercase; margin-right: 6px; }
-
-/* A chapter still in outline */
-.outline { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-.outline li { display: grid; grid-template-columns: 220px 1fr; gap: 16px; padding: 13px 18px; border-top: 1px solid var(--border); font-size: 15px; align-items: baseline; }
-.outline li:first-child { border-top: 0; }
-.outline b { font: 700 16px var(--display); }
-.outline span { color: var(--muted); }
-.chapter .get { margin-top: 20px; }
-
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
-/* A tablet: one column, and the chapter rail becomes the contents at the top */
+/* A tablet: one column */
 @media (max-width: 900px) {
-  .tour { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .rail { position: static; order: 2; padding-top: 28px; }
-  .tour > main { display: contents; }
-  .tour-head { order: 1; }
-  .tour > main > .chapter { order: 3; }
-  .rail ol { columns: 2; column-gap: 24px; }
-  .rail li { break-inside: avoid; }
-  .rail li a.on { border-left-color: var(--border); color: var(--muted); font-weight: 400; }
-  .crew-row { grid-template-columns: repeat(4, 1fr); }
-  .crew-row div:nth-child(5) { border-left: 0; }
-  .crew-row div:nth-child(n+5) { border-top: 1px solid var(--border); }
-  .get, .stop, .crew { grid-template-columns: minmax(0, 1fr); }
-  .get { gap: 24px; }
-  .stop { gap: 20px; }
-  .stop.flip > :first-child { order: 0; }
-  .packs { grid-template-columns: repeat(4, 1fr); }
-  .outline li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .get { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .bar nav { display: none; }
   .look { margin-left: auto; }
 }
@@ -185,19 +105,10 @@ footer.foot a { color: var(--muted); }
   .bar .btn.ghost { padding: 0 6px; }
   .brand .outpost { display: none; }
   .bar .btn.primary { display: none; }
-  .rail ol { columns: 1; }
-  .chapter { padding-top: 56px; }
-  .chapter > header h2 { font-size: 26px; }
   .lede { font-size: 17px; }
-  .packs { grid-template-columns: repeat(3, 1fr); }
-  .crew-row { grid-template-columns: repeat(2, 1fr); }
-  .crew-row div:nth-child(odd) { border-left: 0; }
-  .crew-row div:nth-child(even) { border-left: 1px solid var(--border); }
-  .crew-row div:nth-child(n+3) { border-top: 1px solid var(--border); }
-  .crew article { padding: 16px; }
   .todo-shot { min-height: 150px; }
   footer.foot { margin-top: 64px; }
 }
 
-/* Without the script there is nothing to pick: the page stands in light, with the Guild's names. */
-html:not(.js) .look, html:not(.js) .packs, html:not(.js) .packs-note { display: none; }
+/* Without the script there is nothing to pick: the page stands in light. */
+html:not(.js) .look { display: none; }

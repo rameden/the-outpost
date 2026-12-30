@@ -1,11 +1,13 @@
 // The frame of the Tour and the Promo page: the html round what docs/site/ says. A page is one file
 // with its stylesheet, its marks and its script in it, and two kinds of file beside it that it
 // links: its fonts and its screenshots. That is all the policy an outpost serves the Tour under
-// lets it ask for (SPLASH_CSP, src/services/outposts/ui-files.service.ts).
-// The classes here are docs/site/site.css's; what the page then does is docs/site/site.ts.
+// lets it ask for (SPLASH_CSP, src/services/outposts/ui-files.service.ts). The Promo page, which
+// no outpost serves, also frames one film from the folder beside it (docs/films).
+// The classes here are docs/site/site.css's, with tour.css's or promo.css's; what the page then
+// does is docs/site/site.ts, and on the Promo page film.ts.
 import { fill, many } from "../../src/services/crew/wordfill.service.ts";
 import { counted, named } from "../../docs/site/said.ts";
-import type { Chapter, CrewLines, Install, Link, Picture, Promo, Section, Stop, Tour } from "../../docs/site/shape.ts";
+import type { Chapter, CrewLines, Film, Install, Link, Picture, Promo, Reason, Section, Stop, Tour } from "../../docs/site/shape.ts";
 import type { Facts } from "./facts.ts";
 
 export const REPO = "https://github.com/rameden/the-outpost";
@@ -19,8 +21,9 @@ export type Measure = {
   parts: { id: string; words: number; stub: boolean; stops: { title: string; words: number; bullets: number }[] }[];
   pictures: { shot: string; files: { name: string; bytes: number }[] }[];
 };
-// What a page links beside it: the folder its screenshots are in, as the page would write it ("shots/").
-export type Assets = { css: string; js: string; shotsAt: string };
+// What a page links beside it: the folders its screenshots and its film are in, as the page would
+// write them ("shots/", "films/").
+export type Assets = { css: string; js: string; shotsAt: string; filmsAt: string };
 export type Built = { html: string; measure: Measure; problems: string[] };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -43,6 +46,7 @@ export class Scribe {
   private readonly typedWord: RegExp;
   private readonly typedName: RegExp;
   private readonly typedOther: RegExp;
+  tourAt = "";                 // where a link to "tour" goes: set by the page that may make one
 
   constructor(private readonly facts: Facts, private readonly counts: Record<string, number>, private readonly dressed: boolean) {
     const g = this.guild = facts.packs[0], w = g.words;
@@ -97,7 +101,8 @@ export class Scribe {
       return `${REPO}/blob/main/docs/${link.to}`;
     }
     if (link.to.startsWith("#")) { this.anchors.push({ to: link.to.slice(1), where }); return link.to; }
-    if (!/^https:\/\//.test(link.to)) this.problems.push(`${where}: the link "${link.to}" isn't a file in docs/, a place on the page (#…) or a full https address.`);
+    if (link.to === "tour" && this.tourAt) return esc(this.tourAt);
+    if (!/^https:\/\//.test(link.to)) this.problems.push(`${where}: the link "${link.to}" isn't a file in docs/, a place on the page (#…)${this.tourAt ? ', the Tour ("tour")' : ""} or a full https address.`);
     return esc(link.to);
   }
   link(link: Link, where: string, cls = ""): string {
@@ -123,7 +128,7 @@ function picture(f: Facts, s: Scribe, p: Picture, where: string, shotsAt: string
   if (p.alt.length < 20) s.problems.push(`${where}: the picture's alt text should say what it shows.`);
   s.pictures.push({ shot: p.shot, files: shots.map((x) => ({ name: x.file, bytes: x.bytes })) });
   const img = (x: (typeof shots)[number], cls = "") => `<img${cls ? ` class="${cls}"` : ""} src="${esc(shotsAt + x.file)}" alt="${esc(p.alt)}" width="${x.width}" height="${x.height}" loading="lazy" decoding="async">`;
-  return `<figure class="shot"><div class="chrome"><i></i><i></i><i></i></div>${p.only ? img(shots[0]) : shots.map((x) => img(x, `for-${x.side}`)).join("")}</figure>`;
+  return `<figure class="shot"><div class="chrome"><i></i><i></i><i></i></div>${p.only ? img(shots[0]) : shots.map((x) => img(x, `for-${x.side}`)).join("")}${p.caption ? `<figcaption>${s.say(p.caption, where)}</figcaption>` : ""}</figure>`;
 }
 
 function stop(f: Facts, s: Scribe, st: Stop, flip: boolean, where: string, shotsAt: string): string {
@@ -157,10 +162,11 @@ ${f.crew.map((id) => `<div>${mark(f, id, false)}<b>${esc(f.packs[0].crew[id].nam
 </div>`;
 }
 
-function install(s: Scribe, i: Install): string {
-  const at = "docs/site/install.ts";
+// The install steps beside what you need; `under` is drawn below that list (the Promo page's buttons).
+function install(s: Scribe, i: Install, under = ""): string {
+  const at = "docs/site/install.ts", needs = `<ul class="needs">${i.needs.map((n) => `<li>${s.say(n, at)}</li>`).join("")}</ul>`;
   return `<div class="get">
-<ul class="needs">${i.needs.map((n) => `<li>${s.say(n, at)}</li>`).join("")}</ul>
+${under ? `<div>${needs}\n${under}</div>` : needs}
 <div class="term"><ol>
 ${i.steps.map((st) => `<li><code>${esc(st.run)}</code>${st.note ? `<span>${s.say(st.note, at)}</span>` : ""}</li>`).join("\n")}
 </ol></div>
@@ -169,7 +175,7 @@ ${i.steps.map((st) => `<li><code>${esc(st.run)}</code>${st.note ? `<span>${s.say
 }
 
 // ---------- The page ----------
-type Shell = { title: string; description: string; canonical: string; outpost: boolean; bar: string; body: string; foot: string; data?: unknown; css: string; js: string };
+type Shell = { title: string; description: string; canonical: string; outpost: boolean; head?: string; bar: string; body: string; foot: string; data?: unknown; css: string; js: string };
 
 // A script in a page can't carry "</script" or "<!--" as written.
 const inScript = (js: string) => {
@@ -189,7 +195,7 @@ function page(f: Facts, sh: Shell): string {
 ${sh.outpost ? '<meta name="outpost" content="">\n' : ""}<meta name="description" content="${esc(sh.description)}">
 <link rel="canonical" href="${sh.canonical}">
 <link rel="icon" type="image/svg+xml" href="${f.icon}">
-<script>
+${sh.head ? `${sh.head}\n` : ""}<script>
 // The look before the first paint: light or dark and the colours, as the app keeps them (docs/site/site.ts has the rest).
 (function () {
   var d = document.documentElement; d.className = "js";
@@ -291,33 +297,104 @@ ${main}
   return { html, measure: { words: wordsIn(main), parts, pictures: s.pictures }, problems: s.problems };
 }
 
+// ---------- The Promo page ----------
+const acts = (s: Scribe, links: Link[], where: string) => `<div class="acts">${links.map((l, i) => s.link(l, where, i === 0 ? "btn primary" : "btn")).join("")}</div>`;
+
+// The opening act: the film in its frame, pinned to the screen (docs/site/promo.css), with the
+// section's own words over its first frame. docs/site/film.ts lays the frame out, plays the film
+// with the scroll and sets its captions; without the script the film stands at its first frame
+// under the words. What the film shows is said on the frame itself, for a reader who can't see it.
+function filmAct(f: Facts, s: Scribe, sec: Section, film: Film, at: string, filmsAt: string): string {
+  if (!f.film(film.file)) s.problems.push(`${at}: docs/films has no ${film.file} (a film's name is small letters, figures and hyphens, and it's an .html file).`);
+  if (film.said.length < 80) s.problems.push(`${at}: the film's description should say what it shows, for a reader who can't see it.`);
+  return `<section class="film" id="${esc(sec.id)}" data-film>
+<div class="pin">
+<div class="stage" role="img" aria-label="${esc(textOf(s.say(film.said, at)))}"><iframe src="${esc(filmsAt + film.file)}?embed" title="${esc(film.title)}" tabindex="-1" aria-hidden="true"></iframe></div>
+<div class="hero">
+<div class="hero-top">
+<p class="eyebrow">${s.say(sec.eyebrow, at)}</p>
+<h1>${s.say(sec.title, at)}</h1>
+</div>
+<div class="hero-bottom">
+${[
+  sec.lede ? `<p class="lede">${s.say(sec.lede, at)}</p>` : "",
+  sec.acts?.length ? acts(s, sec.acts, at) : "",
+  sec.small ? `<p class="meta">${s.say(sec.small, at)}</p>` : "",
+].filter(Boolean).join("\n")}
+</div>
+</div>
+<div class="caps" aria-hidden="true"></div>
+${s.link(film.skip, at, "btn small skip")}
+<i class="played"></i>
+</div>
+</section>`;
+}
+
+// A reason: beside its picture, or as a card with its short lines.
+function reason(f: Facts, s: Scribe, r: Reason, at: string, shotsAt: string): string {
+  const where = `${at}, the reason "${r.title}"`;
+  const words = `<h3>${s.say(r.title, where)}</h3>
+<p>${s.say(r.text, where)}</p>${r.lines?.length ? `\n<ul class="ticks">${r.lines.map((l) => `<li>${s.say(l, where)}</li>`).join("")}</ul>` : ""}`;
+  return r.picture ? `<div class="split">\n<div>\n${words}\n</div>\n${picture(f, s, r.picture, where, shotsAt)}\n</div>` : `<div class="card">\n${words}\n</div>`;
+}
+
 export function promoPage(f: Facts, c: Content, assets: Assets, tourAt: string): Built {
-  const counts = { crew: f.crew.length, packs: f.packs.length, palettes: f.palettes.length, steps: c.install.steps.length, chapters: c.tour.chapters.length };
+  const counts: Record<string, number> = { crew: f.crew.length, packs: f.packs.length, palettes: f.palettes.length, steps: c.install.steps.length, chapters: c.tour.chapters.length };
   const s = new Scribe(f, counts, false);
+  s.tourAt = tourAt;
   const parts: Measure["parts"] = [];
+  let filmAt = "", filmOwn = "";
   const sections = c.promo.sections.map((sec: Section, i) => {
-    const at = `The Promo page's section ${i + 1} (${sec.id})`, h = i === 0 ? "h1" : "h2";
-    const html = `<section class="sec" id="${esc(sec.id)}"><div class="wrap">
+    const at = `The Promo page's section ${i + 1} (${sec.id})`;
+    if (!/^[a-z][a-z0-9-]*$/.test(sec.id)) s.problems.push(`${at}: its id is its address on the page, so small letters, figures and hyphens only.`);
+    // How many beats and reasons this section has, for its own words to say.
+    for (const [key, list] of [["beats", sec.beats], ["reasons", sec.reasons]] as const) { if (list?.length) counts[key] = list.length; else delete counts[key]; }
+    const reasons = (sec.reasons ?? []).map((r) => reason(f, s, r, at, assets.shotsAt));
+    const stops = (sec.reasons ?? []).map((r, n) => ({ title: r.title, words: wordsIn(reasons[n]), bullets: r.lines?.length ?? 0 }));
+    let html: string;
+    if (sec.film) {
+      if (i !== 0 || filmAt) s.problems.push(`${at}: the film is the page's opening act, so it's the first section's and there is one.`);
+      filmAt = assets.filmsAt + sec.film.file; filmOwn = s.say(sec.film.own, at);
+      html = filmAct(f, s, sec, sec.film, at, assets.filmsAt);
+    } else {
+      const h = i === 0 ? "h1" : "h2", cards = reasons.filter((_, n) => !sec.reasons![n].picture);
+      const buttons = sec.acts?.length ? acts(s, sec.acts, at) : "";
+      html = `<section class="sec" id="${esc(sec.id)}"><div class="wrap">
 <p class="eyebrow">${s.say(sec.eyebrow, at)}</p>
 <${h}>${s.say(sec.title, at)}</${h}>
-<p class="lede">${s.say(sec.lede, at)}</p>
 ${[
-  sec.stub ? '<span class="tag">to come</span>' : "",
+  sec.lede ? `<p class="lede">${s.say(sec.lede, at)}</p>` : "",
   sec.picture ? picture(f, s, sec.picture, at, assets.shotsAt) : "",
+  sec.beats?.length ? `<ol class="beats">\n${sec.beats.map((b, n) => `<li><span class="n">${n + 1}</span><h3>${s.say(b.title, at)}</h3><p>${s.say(b.line, at)}</p></li>`).join("\n")}\n</ol>` : "",
   sec.piece === "crew" ? crewRow(f, s, c, at) : "",
-  sec.piece === "install" ? install(s, c.install) : "",
+  ...reasons.filter((_, n) => sec.reasons![n].picture),
+  cards.length ? `<div class="pair">\n${cards.join("\n")}\n</div>` : "",
+  sec.piece === "install" ? install(s, c.install, buttons) : buttons,
+  sec.small ? `<p class="meta">${s.say(sec.small, at)}</p>` : "",
   sec.close ? `<p class="caption">${s.say(sec.close, at)}</p>` : "",
 ].filter(Boolean).join("\n")}
 </div></section>`;
-    parts.push({ id: sec.id, words: wordsIn(html), stub: !!sec.stub, stops: [] });
+    }
+    parts.push({ id: sec.id, words: wordsIn(html), stub: false, stops });
     return html;
   });
   const main = `<main>\n${sections.join("\n\n")}\n</main>`;
-  const get = c.promo.sections.find((x) => x.piece === "install")?.id;
+  const get = c.promo.sections.find((x) => x.piece === "install")?.id, head = c.promo.head, at = "The Promo page's head";
+  const plain = (text: string) => esc(textOf(s.say(text, at)));
+  if (!f.card) s.problems.push(`${at}: docs/og.png, the picture a link to the page unfolds into, isn't there.`);
   const html = page(f, {
-    title: "Outpost: your crew of Claude agents", description: textOf(s.say(c.promo.sections[0]?.lede ?? "", "The Promo page's opening")), canonical: `${SITE}/`, outpost: false, css: assets.css, js: assets.js,
+    title: textOf(s.say(head.title, at)), description: textOf(s.say(head.description, at)), canonical: `${SITE}/`, outpost: false, css: assets.css, js: assets.js,
+    // What a link to the page unfolds into where it's shared, and the colour a phone's browser wears round it.
+    head: `<meta property="og:type" content="website">
+<meta property="og:url" content="${SITE}/">
+<meta property="og:title" content="${plain(head.card.title)}">
+<meta property="og:description" content="${plain(head.card.description)}">
+<meta property="og:image" content="${SITE}/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="${f.ground.light}">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${f.ground.dark}">`,
     bar: bar(f, `<a href="${tourAt}">Tour</a><a href="${REPO}">GitHub</a>`, get ? `<a class="btn small primary" href="#${esc(get)}">Get Outpost</a>\n` : ""),
-    body: main, foot: foot(s.say(c.promo.foot, "The Promo page's foot"), `<a href="${tourAt}">Tour</a>\n<a href="${REPO}">GitHub</a>\n<span>Open source, ISC licence.</span>`),
+    body: main, foot: foot(s.say(c.promo.foot, "The Promo page's foot"), `<a href="${tourAt}">Tour</a>\n${filmAt ? `<a href="${esc(filmAt)}">${filmOwn}</a>\n` : ""}<a href="${REPO}">GitHub</a>\n<span>Open source, ISC licence.</span>`),
   });
   landed(s, html);
   return { html, measure: { words: wordsIn(main), parts, pictures: s.pictures }, problems: s.problems };

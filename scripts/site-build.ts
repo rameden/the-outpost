@@ -1,12 +1,15 @@
 // Writes the Tour and the Promo page, each as one file, from docs/site/: what the pages say (tour.ts,
 // promo.ts, a file per chapter in chapters/, crew.ts, install.ts), one stylesheet (site.css) and one
-// script (site.ts). The frame round the words is scripts/site-build/frame.ts, and every fact a page
-// shows (the crew, the packs' names, the marks, the colours, the fonts) is read from the code as it
-// builds (scripts/site-build/facts.ts). The built files are never edited by hand.
+// script (site.ts), and what only one page has (ONLY below: tour.css with dressing.ts, and promo.css
+// with film.ts, the Promo page's opening film). The frame round the words is
+// scripts/site-build/frame.ts, and every fact a page shows (the crew, the packs' names, the marks,
+// the colours, the fonts) is read from the code as it builds (scripts/site-build/facts.ts). The
+// built files are never edited by hand.
 //
 // A page has its words, styles, marks and script in it. Its fonts and its screenshots it links, as
 // files beside it (FONTS_AT, SHOTS_AT below): ui/src/styles/fonts and docs/shots, which an outpost
-// serves at /fonts/ and /shots/ and the public site keeps beside its pages.
+// serves at /fonts/ and /shots/ and the public site keeps beside its pages. The Promo page also
+// frames its film from docs/films (FILMS_AT), which the public site keeps at /films/.
 //
 //   npm run site:build              write docs/next/tour.html and docs/next/promo.html
 //   npm run site:build -- --check   say whether those two are in step with their source, and change nothing
@@ -44,7 +47,14 @@ export type PageId = keyof typeof PAGES;
 //                          fonts are the app's, in ui/src/styles/fonts, and a second copy of them
 //                          isn't kept), so a page opened from disk is set in the reader's own fonts.
 const beside = (folder: string) => `${[relative(OUT, "docs"), folder].filter(Boolean).join("/")}/`;
-export const FONTS_AT = beside("fonts"), SHOTS_AT = beside("shots");
+export const FONTS_AT = beside("fonts"), SHOTS_AT = beside("shots"), FILMS_AT = beside("films");
+
+// What only one of the pages has, added after what both have: its own rules after site.css, and its
+// own script after site.ts. Neither page carries the other's.
+const ONLY: Record<PageId, { css: string; js?: string }> = {
+  tour: { css: "docs/site/tour.css", js: "docs/site/dressing.ts" },
+  promo: { css: "docs/site/promo.css", js: "docs/site/film.ts" },
+};
 
 // The budgets. The plan the pages were rebuilt to (12/29/2026) gave each page a job and a size: the
 // Tour is a ten-minute walk, the Promo page a one-minute read. These numbers are what keeps them
@@ -52,11 +62,21 @@ export const FONTS_AT = beside("fonts"), SHOTS_AT = beside("shots");
 //   words        what a reader reads in the page's <main>: not the top bar, the rail or the foot, not
 //                a drawing, a "screenshot to take" note or an "in outline" tag.
 //   bytes        the built file alone: its words, styles and script, and in the Tour every pack's
-//                marks, names and words (about 23,000). Not its fonts or its pictures, which are
-//                files beside it. Set at about a tenth over what the pages were when the fonts came
-//                out of them (the Tour 62,000, the Promo page 28,900).
+//                marks, names and words (about 23,000). Not its fonts, its pictures or the Promo
+//                page's film, which are files beside it. The Tour's was set at about a tenth over
+//                what it was when the fonts came out of it (62,000).
+//                The Promo page's was 32,000 for a page of five headings (28,900). Raised to 35,000
+//                on 12/29/2026, when the page was written whole (33,700). First what only the Tour
+//                uses came out of it, its rules and the script that dresses it (7,200 bytes: each
+//                page now carries only its own, ONLY above), which left 21,700. The 12,000 since
+//                bought the film act, the four beats, the three reasons and the way in, as markup
+//                (3,800), their rules (4,400 more than the outline's), docs/site/film.ts, which
+//                plays the film with the scroll and sets its captions (3,200), and the tags a
+//                shared link unfolds from (700).
 //   pictures     how many places the page shows a screenshot: one a stop in the Tour, and in the
 //                Promo page one over the four beats and one for each of the three reasons.
+//   stops        in the Promo page, the reasons you'd want an outpost: three, each inside stopWords,
+//                with no more short lines than `bullets`.
 //   pictureBytes one screenshot's file. A page loads each as the reader comes to it, so this is
 //                what a reader on a slow line waits for at one stop. The largest in docs/shots
 //                was 145,014 bytes when this was set.
@@ -70,25 +90,25 @@ export const FONTS_AT = beside("fonts"), SHOTS_AT = beside("shots");
 const PICTURE_BYTES = 150_000;
 export const BUDGET = {
   tour: { words: 2_500, bytes: 68_000, parts: 9, stops: 24, chapterWords: 320, chapterStops: 4, stopWords: 90, bullets: 3, pictures: 24, pictureBytes: PICTURE_BYTES },
-  promo: { words: 550, bytes: 32_000, parts: 5, stops: 0, chapterWords: 320, chapterStops: 0, stopWords: 90, bullets: 3, pictures: 4, pictureBytes: PICTURE_BYTES },
+  promo: { words: 550, bytes: 35_000, parts: 5, stops: 3, chapterWords: 320, chapterStops: 3, stopWords: 70, bullets: 4, pictures: 4, pictureBytes: PICTURE_BYTES },
 } as const satisfies Record<PageId, Budget>;
 export type Budget = { words: number; bytes: number; parts: number; stops: number; chapterWords: number; chapterStops: number; stopWords: number; bullets: number; pictures: number; pictureBytes: number };
 
 // What's over, in words a writer can act on. Nothing over: an empty list.
 export function over(page: PageId, measure: Measure, bytes: number, budget: Budget = BUDGET[page]): string[] {
-  const name = page === "tour" ? "The Tour" : "The Promo page", part = page === "tour" ? "chapter" : "section";
+  const name = page === "tour" ? "The Tour" : "The Promo page", part = page === "tour" ? "chapter" : "section", stop = page === "tour" ? "stop" : "reason", lines = page === "tour" ? "bullets" : "lines";
   const out: string[] = [];
   const say = (what: string, is: number, may: number, unit: string) => { if (is > may) out.push(`${what} ${is.toLocaleString("en-US")} ${unit}, over its budget of ${may.toLocaleString("en-US")}.`); };
   say(`${name} is`, measure.words, budget.words, "words");
   say(`${name} is`, bytes, budget.bytes, "bytes");
   if (measure.parts.length !== budget.parts) out.push(`${name} has ${measure.parts.length} ${part}s, and its budget is ${budget.parts}.`);
-  say(`${name} has`, measure.parts.reduce((n, p) => n + p.stops.length, 0), budget.stops, "stops");
+  say(`${name} has`, measure.parts.reduce((n, p) => n + p.stops.length, 0), budget.stops, `${stop}s`);
   for (const p of measure.parts) {
     say(`The ${part} "${p.id}" is`, p.words, budget.chapterWords, "words");
-    say(`The ${part} "${p.id}" has`, p.stops.length, budget.chapterStops, "stops");
+    say(`The ${part} "${p.id}" has`, p.stops.length, budget.chapterStops, `${stop}s`);
     for (const s of p.stops) {
-      say(`The stop "${s.title}" (${p.id}) is`, s.words, budget.stopWords, "words");
-      say(`The stop "${s.title}" (${p.id}) has`, s.bullets, budget.bullets, "bullets");
+      say(`The ${stop} "${s.title}" (${p.id}) is`, s.words, budget.stopWords, "words");
+      say(`The ${stop} "${s.title}" (${p.id}) has`, s.bullets, budget.bullets, lines);
     }
   }
   say(`${name} has`, measure.pictures.length, budget.pictures, "pictures");
@@ -115,19 +135,23 @@ export function disagrees(page: PageId, html: string, f: Facts): string[] {
 
 export type Site = Record<PageId, Built & { bytes: number }>;
 
-let known: Promise<Facts> | undefined, script: Promise<string> | undefined;
-// The pages' one script, as it goes into each of them.
-const pageScript = () => script ??= bundle({
-  entryPoints: [join(ROOT, "docs/site/site.ts")], bundle: true, write: false, minify: true, format: "iife", target: "es2022", legalComments: "none", logLevel: "silent",
-}).then((out) => out.outputFiles[0].text.trim());
+let known: Promise<Facts> | undefined;
+const scripts = new Map<string, Promise<string>>();
+// A script as it goes into a page: the pages' one, and after it the page's own where it has one.
+const bundled = (file: string) => scripts.get(file) ?? scripts.set(file, bundle({
+  entryPoints: [join(ROOT, file)], bundle: true, write: false, minify: true, format: "iife", target: "es2022", legalComments: "none", logLevel: "silent",
+}).then((out) => out.outputFiles[0].text.trim())).get(file)!;
+const pageScript = async (id: PageId) => (await Promise.all(["docs/site/site.ts", ...(ONLY[id].js ? [ONLY[id].js!] : [])].map(bundled))).join("\n");
+// A page's stylesheet: what both have, then its own, with the app's colours and fonts written in.
+export const sheetOf = (id: PageId) => ["docs/site/site.css", ONLY[id].css].map((file) => readFileSync(join(ROOT, file), "utf8").trim()).join("\n\n");
+const pageSheet = async (id: PageId, f: Facts) => (await transform(f.css(sheetOf(id), FONTS_AT), { loader: "css", minify: true })).code.trim();
 
 // Both pages, built from what docs/site/ says (or from `content`, for a test) and never written.
 // Each comes with what it measures and everything wrong with it: `problems` empty means it may be written.
 export async function build(content: Content = CONTENT): Promise<Site> {
   const f = await (known ??= facts());
-  const sheet = readFileSync(join(ROOT, "docs/site/site.css"), "utf8").trim();
-  const assets: Assets = { css: (await transform(f.css(sheet, FONTS_AT), { loader: "css", minify: true })).code.trim(), js: await pageScript(), shotsAt: SHOTS_AT };
-  const made = { tour: tourPage(f, content, assets), promo: promoPage(f, content, assets, PAGES.tour) };
+  const assets = async (id: PageId): Promise<Assets> => ({ css: await pageSheet(id, f), js: await pageScript(id), shotsAt: SHOTS_AT, filmsAt: FILMS_AT });
+  const made = { tour: tourPage(f, content, await assets("tour")), promo: promoPage(f, content, await assets("promo"), PAGES.tour) };
   const site = {} as Site;
   for (const id of Object.keys(PAGES) as PageId[]) {
     const { html, measure, problems } = made[id], bytes = Buffer.byteLength(html);
@@ -152,7 +176,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`${`${OUT}/${PAGES[id]}`.padEnd(22)} ${String(measure.words).padStart(5)} of ${b.words.toLocaleString("en-US")} words   ${bytes.toLocaleString("en-US").padStart(9)} of ${b.bytes.toLocaleString("en-US")} bytes`);
     const files = [...new Map(measure.pictures.flatMap((p) => p.files).map((x) => [x.name, x.bytes]))];
     console.log(`  ${`${measure.pictures.length} of ${b.pictures} pictures`.padEnd(24)}${files.length ? `   ${files.map(([name, size]) => `${name} ${size.toLocaleString("en-US")}`).join(", ")} bytes (each may be ${b.pictureBytes.toLocaleString("en-US")})` : ""}`);
-    for (const p of measure.parts) console.log(`  ${p.id.padEnd(18)} ${String(p.words).padStart(5)} words${p.stops.length ? `   stops: ${p.stops.map((s) => s.words).join(", ")}` : ""}${p.stub ? "   (in outline)" : ""}`);
+    for (const p of measure.parts) console.log(`  ${p.id.padEnd(18)} ${String(p.words).padStart(5)} words${p.stops.length ? `   ${id === "tour" ? "stops" : "reasons"}: ${p.stops.map((s) => s.words).join(", ")}` : ""}${p.stub ? "   (in outline)" : ""}`);
   }
   if (problems.length) {
     console.error(`\nNothing written:\n${problems.map((p) => `  ${p}`).join("\n")}`);
