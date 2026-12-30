@@ -259,3 +259,23 @@ test("both walkthroughs a live model built fit one screen at 1440×900 when fold
   expect(sky.stars.filter((s) => s.also).map((s) => `${s.stop + 1} ${s.name}`)).toEqual(["1 CatapultScene()", "1 GhostTrainScene()", "1 TowerScene()", "7 CatapultScene()", "8 TowerScene()", "9 GhostTrainScene()"]);
   expect(sky.repeats.map((r) => [r.lines, r.stars.length])).toEqual([[2, 7]]);
 });
+
+test("a map that fits its box is never a fraction wider than it, at any width", () => {
+  for (const lean of [LIVE_952, LIVE_999]) {
+    const w = live(lean), sky = skyOf(w.stops, w.facts), titles = w.stops.map((s) => s.title);
+    for (let width = 640; width <= 1700; width += 7) {
+      const map = pageMap(sky, titles, { width, height: 733 });
+      if (map.cell > PAGE.minCell) expect(map.width, `at ${width}`).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
+test("two unchanged callers of one name in one file are one star, with both's lines", () => {
+  const sky = skyOf(LARGE.stops, { ...LARGE_FACTS, callers: [
+    { name: "render", kind: "method", file: "ui/a.ts", line: 4, test: false, uses: ["ui/scenes/catapult.tsx#arm"] },
+    { name: "render", kind: "method", file: "ui/a.ts", line: 40, test: false, uses: ["ui/scenes/catapult.tsx#LEVEL"] },
+  ] as typeof LARGE_FACTS.callers });
+  const id = "0:uses:ui/a.ts#render()";
+  expect(sky.stars.filter((s) => s.id === id)).toHaveLength(1);
+  expect(sky.edges.filter((e) => e.from === id).map((e) => e.to).sort()).toEqual(["0:ui/scenes/catapult.tsx#LEVEL", "0:ui/scenes/catapult.tsx#arm"]);
+});

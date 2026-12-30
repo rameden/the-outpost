@@ -40,7 +40,7 @@ export function WalkCards({ thread, after, step }: { thread: string; after: stri
       {walks.map((w) => (
         <ItemBoundary key={`${w.link}\0${w.path}`}>
           <Suspense fallback={<Skeleton label="Opening the walkthrough"><Bone w="40%" /><Bone w="80%" /></Skeleton>}>
-            <Card at={w} branch={w.branch} step={step && step.at?.path === w.path && step.button} />
+            <Card at={w} branch={w.branch} step={step && step.at?.link === w.link && step.at.path === w.path && step.button} />
           </Suspense>
         </ItemBoundary>
       ))}

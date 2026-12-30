@@ -125,8 +125,8 @@ export function skyOf(stops: readonly Pick<Stop, "edits">[], facts: Pick<Facts, 
     const shown = fold ? all.filter((c) => !c.test).slice(0, CALLERS_SHOWN) : all, rest = all.slice(shown.length);
     for (const c of shown) {
       const id = `${stop}:uses:${c.file}#${c.name}`;
-      if (stars.some((s) => s.id === id)) continue;
-      stars.push({ id, stop, mark: "caller", name: c.name, file: c.file, line: c.line, added: 0, removed: 0, count: 1, pieces: [] });
+      // (Two of one name in one file, a method in two classes say, are one star with both's lines.)
+      if (!stars.some((s) => s.id === id)) stars.push({ id, stop, mark: "caller", name: c.name, file: c.file, line: c.line, added: 0, removed: 0, count: 1, pieces: [] });
       for (const u of c.uses) join(id, u, true, true);
     }
     if (rest.length) {
@@ -259,8 +259,8 @@ export type Column = { stop: number; x: number; width: number; per: number; rows
 /** The words over the first star of a run: its file, or what the run is ("shared", "unchanged"). */
 export type Cap = { text: string; title: string; x: number; y: number };
 export type PageStar = Placed & { cap?: Cap };
-/** A tie isn't a use: it joins one function's stars in two stops (drawn only when one end is pointed
- *  at or picked), or with `repeat` the stars one repeated edit is in, each to the next. */
+/** A tie isn't a use: it joins one function's stars in two stops, or with `repeat` the stars one
+ *  repeated edit is in, each to the next. Dotted, and lit at either end's stop. */
 export type Tie = { from: string; to: string; d: string; repeat?: string; within: boolean };
 export type PageMap = { width: number; height: number; cell: number; columns: Column[]; stars: PageStar[]; lines: Drawn[]; ties: Tie[] };
 
@@ -299,7 +299,14 @@ const base = (file: string) => file.slice(file.lastIndexOf("/") + 1);
 export function pageMap(sky: Sky, titles: readonly string[], box: { width: number; height: number }): PageMap {
   const n = titles.length;
   if (!n) return { width: 0, height: 0, cell: 0, columns: [], stars: [], lines: [], ties: [] };
-  const by = titles.map((_, i) => sky.stars.filter((s) => s.stop === i).map((s, k) => ({ s, k })).sort((a, b) => RANK(a.s) - RANK(b.s) || a.k - b.k).map(({ s }) => s));
+  // A column's stars, by kind and then as the facts have them, with a file's pieces kept together
+  // (a lone type is drawn as itself, and comes after its stop's other pieces in the sky).
+  const by = titles.map((_, i) => {
+    const mine = sky.stars.filter((s) => s.stop === i), first = new Map<string, number>();
+    mine.forEach((s, k) => { if (RANK(s) === 1 && !first.has(s.file)) first.set(s.file, k); });
+    const file = (s: Star) => (RANK(s) === 1 ? first.get(s.file)! : 0);
+    return mine.map((s, k) => ({ s, k })).sort((a, b) => RANK(a.s) - RANK(b.s) || file(a.s) - file(b.s) || a.k - b.k).map(({ s }) => s);
+  });
   const most = Math.max(n, Math.floor(box.width / PAGE.minCell));
   const fit = Math.max(1, Math.floor((box.height - PAGE.head - PAGE.foot) / PAGE.row));
   const per = by.map(() => 1);
@@ -312,7 +319,8 @@ export function pageMap(sky: Sky, titles: readonly string[], box: { width: numbe
     per[t]++;
   }
   const total = per.reduce((a, b) => a + b, 0);
-  const cell = round(Math.max(PAGE.minCell, Math.min(PAGE.maxCell, box.width / total)));
+  // (Rounded down, so the cells together are never a fraction wider than the box they were fitted to.)
+  const cell = Math.max(PAGE.minCell, Math.min(PAGE.maxCell, Math.floor(box.width / total * 10) / 10));
   const chars = Math.max(4, Math.floor((cell - 6) / CHAR));
 
   const columns: Column[] = [], stars: PageStar[] = [];

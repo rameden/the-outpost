@@ -159,3 +159,13 @@ test("with less motion asked for, no lights run", () => {
     expect(sky().querySelector("animate, animateTransform, animateMotion")).toBeNull();
   } finally { undo(); }
 });
+
+test("a star the keyboard was left on doesn't keep the map to its lines once the arrows have moved to another stop", () => {
+  const { rerender } = show();
+  fireEvent.focus(star(`0:${C}#LEVEL`));
+  expect(sky().classList.contains("is-pointing")).toBe(true);
+  rerender(<SkyMap sky={SKY} titles={TITLES} stop={1} pick={null} arrived={1} onStop={onStop} onPick={onPick} />);
+  expect(sky().classList.contains("is-pointing")).toBe(false);
+  expect(sky().querySelectorAll(".is-on")).toHaveLength(0);
+  expect(document.querySelector(".walk-readout")!.textContent).toMatch(/^Point at a star/);
+});

@@ -4,11 +4,11 @@
    The map stands on Orbit's night sky whatever the theme, as the trail's rings and the memory map do.
    What's picked, current or focused is a solid 2px ring, edge or underline; nothing here is a strip. */
 .walk-page { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; background: var(--bg); color: var(--text); font: var(--text-row); }
-.walk-page :is(p, ul, ol, h2, h3, h4) { margin: 0; }
+.walk-page :where(p, ul, ol, h2, h3, h4) { margin: 0; } /* (:where, so a part inside the page keeps its own) */
 .walk-page code { font: 400 13px/1.4 var(--font-mono); }
-.walk-top { flex: none; display: flex; align-items: center; gap: var(--space-4); min-height: 48px; padding: 6px 10px 6px var(--space-4); border-bottom: 1px solid var(--border); }
+.walk-top { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--space-4); min-height: 48px; padding: 6px 10px 6px var(--space-4); border-bottom: 1px solid var(--border); }
 .walk-brand { font: 600 11px/1 var(--font-sans); letter-spacing: .28em; text-transform: uppercase; color: var(--accent-deep); }
-.walk-top-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.walk-top-title { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .walk-top-title h2 { font: var(--text-subhead); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .walk-top-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11.5px/1.4 var(--font-mono); color: var(--muted); }
 .walk-top .pc-toggle { white-space: nowrap; font: var(--text-secondary); color: var(--muted); }
@@ -104,7 +104,7 @@
 .walk-tick.pc-btn { flex: none; gap: 6px; white-space: nowrap; border: 2px solid transparent; color: var(--muted); font-weight: 400; }
 .walk-ticks li[data-walked] .walk-tick { color: var(--text); }
 .walk-tick.pc-btn[aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
-.walk-trail > .pc-btn[aria-pressed="true"] { border: 2px solid var(--accent); }
+.walk-trail > .pc-btn[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); } /* (2px in all, and the trail doesn't move) */
 .walk-legend-row { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px var(--space-4); }
 
 @media (prefers-reduced-motion: no-preference) {

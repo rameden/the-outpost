@@ -53,6 +53,11 @@ export function Walkthrough({ at, branch, step, saying = byTheClock, onClose }: 
   const titles = useMemo(() => w?.stops.map((x) => x.title) ?? [], [w]);
   const picked = pick && sky?.stars.some((x) => x.id === pick) ? pick : null; // (folding can take the picked star away)
 
+  // What a walkthrough built again, or a fold, took away isn't kept to come back later; and a
+  // walkthrough that changes under Play ends it, where it would walk on through other stops.
+  useEffect(() => { if (pick && !picked) setPick(null); if (stopAt > last) setStop(last); }, [pick, picked, stopAt, last]);
+  useEffect(() => setPlaying(false), [w?.id]);
+
   const go = useCallback((to: number) => {
     if (to < 0 || to > last) return;
     setStop(to); setPick(null); setArrived((n) => n + 1);
@@ -95,13 +100,14 @@ export function Walkthrough({ at, branch, step, saying = byTheClock, onClose }: 
   const onKey = (ev: KeyboardEvent) => {
     if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || !page.current || !inFront(page.current)) return;
     if (document.querySelector('[role="alertdialog"], .pc-pop')) return; // a menu or a question open over it answers first
-    const el = ev.target instanceof HTMLElement ? ev.target : null;
+    const el = ev.target instanceof Element ? ev.target : null; // (a star is an SVG element: it's a button too)
     // Only somewhere you type keeps a key to itself. (A tick box isn't one: the arrows mean nothing to it.)
     if (el?.closest('input:not([type="checkbox"]), textarea, select, [contenteditable="true"]')) return;
     if (ev.key === "Escape") { ev.preventDefault(); if (picked) setPick(null); else onClose(); }
     else if (!w) return;
     else if (ev.key === "ArrowRight") { ev.preventDefault(); move(stop + 1); }
     else if (ev.key === "ArrowLeft") { ev.preventDefault(); move(stop - 1); }
+    else if (ev.repeat) return; // (a key held down plays once)
     else if (ev.key === "p" || ev.key === "P") play();
     else if (ev.key === " " && !el?.closest("button, a, input, summary, [role='button']")) { ev.preventDefault(); play(); } // (on a button, Space presses it)
   };

@@ -77,9 +77,10 @@ export function SkyMap({ sky, titles, stop, pick, arrived, onStop, onPick }: {
 
   // Pointing: only that star's lines and what they reach, by class. hot is what's pointed at, kept
   // so the classes can be put back when React has drawn over them (a move to another stop).
-  const hot = useRef<string | null>(null);
-  const point = (id: string | null) => {
-    hot.current = id;
+  // byKeys: it was the keyboard's focus that pointed, which stays on a star when the arrows move on.
+  const hot = useRef<string | null>(null), byKeys = useRef(false);
+  const point = (id: string | null, keys = false) => {
+    hot.current = id; byKeys.current = !!id && keys;
     const root = svg.current;
     if (!root) return;
     root.classList.toggle("is-pointing", !!id);
@@ -100,7 +101,9 @@ export function SkyMap({ sky, titles, stop, pick, arrived, onStop, onPick }: {
     }
     for (const el of root.querySelectorAll<SVGGElement>("[data-id]")) if (keep.has(el.dataset.id!)) el.classList.add("is-on");
   };
-  useLayoutEffect(() => { if (hot.current) point(at.has(hot.current) ? hot.current : null); });
+  // At another stop it's that stop that's shown, not the star the keyboard was left on. (A pointer still over a star keeps it.)
+  useLayoutEffect(() => { if (byKeys.current) point(null); }, [stop]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (hot.current) point(at.has(hot.current) ? hot.current : null, byKeys.current); });
   const starOf = (target: EventTarget | null) => (target instanceof Element ? target.closest<SVGGElement>("[data-id]")?.dataset.id ?? null : null);
 
   // The stop you're at is in sight: the map scrolls to its column when it's wider than its box.
@@ -145,7 +148,7 @@ export function SkyMap({ sky, titles, stop, pick, arrived, onStop, onPick }: {
         <svg ref={svg} className="walk-sky" width={map.width} height={Math.max(map.height, box.height - 4)} viewBox={`0 0 ${map.width} ${Math.max(map.height, box.height - 4)}`}
           role="group" aria-label={`The map of the change: ${changed} changed ${changed === 1 ? "piece" : "pieces"} in ${titles.length} ${titles.length === 1 ? "stop" : "stops"}, and ${map.lines.length} ${map.lines.length === 1 ? "line" : "lines"} between what uses what`}
           onPointerOver={(ev) => point(starOf(ev.target))} onPointerLeave={() => point(null)}
-          onFocus={(ev) => point(starOf(ev.target))} onBlur={(ev) => { if (!starOf(ev.relatedTarget)) point(null); }}>
+          onFocus={(ev) => point(starOf(ev.target), true)} onBlur={(ev) => { if (!starOf(ev.relatedTarget)) point(null); }}>
           {map.columns.map((c) => (
             <g key={c.stop} className={cx("walk-col", c.stop === stop && "is-current")} data-stop={c.stop} onClick={() => onStop(c.stop)}>
               {c.stop > 0 && <line className="walk-rule" x1={c.x} y1={PAGE.head - 8} x2={c.x} y2={Math.max(map.height, box.height - 4) - 8} />}

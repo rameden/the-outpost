@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { WalkStatus } from "../../../src/shared/walkthrough.ts";
+import { WALK_CHANGED } from "../services/bus.service.ts";
 import { Button, Input } from "../parts/parts.tsx";
 import { byTheClock, STOP_MS, type Saying } from "./play.ts";
 import { Walkthrough } from "./Walkthrough.tsx";
@@ -263,4 +264,77 @@ test("with no walkthrough kept, or a folder the camp can't answer for, it says s
   expect(screen.getByText("/r/web-tally isn't a worktree of links/web.")).toBeTruthy();
   key("Escape");
   expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+test("Space on a star presses the star and nothing else: at the last stop it doesn't also start the walk again", async () => {
+  await show();
+  key("ArrowRight");
+  const tower = star(`1:${W}#TowerScene`);
+  tower.focus();
+  key(" ", tower);
+  expect(at()).toMatch(/^2/);
+  expect(play().getAttribute("aria-pressed")).toBe("false");
+  expect(said).toHaveLength(0);
+  const piece = screen.getByRole("complementary", { name: "The piece you picked" });
+  expect(within(piece).getByRole("heading", { name: "TowerScene()" })).toBeTruthy();
+  expect(within(piece).getByRole("button", { name: "Stop 2: Over at once when there's no room" })).toBeTruthy();
+  expect(piece.textContent).toContain("+ TowerScene 1.3"); // its diff is this stop's
+});
+
+test("a key held down plays once", async () => {
+  await show();
+  key("p", document.body);
+  key("p", document.body, { repeat: true }); key(" ", document.body, { repeat: true });
+  expect(play().getAttribute("aria-pressed")).toBe("true");
+  expect(said).toHaveLength(1);
+});
+
+test("closing the page drops what Play was saying", async () => {
+  await show();
+  key("p");
+  expect(said.at(-1)!.dropped).toBe(false);
+  cleanup();
+  expect(said.at(-1)!.dropped).toBe(true);
+});
+
+test("under a question or a menu open over it, the keys aren't the page's", async () => {
+  await show();
+  for (const over of [{ role: "alertdialog" }, { className: "pc-pop" }]) {
+    const el = Object.assign(document.createElement("div"), over.className ? { className: over.className } : {});
+    if (over.role) el.setAttribute("role", over.role);
+    document.body.append(el);
+    key("ArrowRight", document.body); key("p", document.body); key("Escape", document.body);
+    expect(at()).toMatch(/^1/);
+    expect(said).toHaveLength(0);
+    expect(onClose).not.toHaveBeenCalled();
+    el.remove();
+  }
+  key("ArrowRight", document.body);
+  expect(at()).toMatch(/^2/);
+});
+
+test("built again with fewer stops while it's open: Play ends, and the page is on a stop there is", async () => {
+  await show();
+  key("ArrowRight");
+  fireEvent.click(star(`1:${W}#TowerScene`));
+  key("Escape"); key("p");
+  expect(play().getAttribute("aria-pressed")).toBe("true");
+  now = status({ ...SMALL, id: "w2", branch: "steady-rigs" }); // (a build has an id of its own)
+  await act(async () => { window.dispatchEvent(new Event(WALK_CHANGED)); });
+  expect(at()).toBe(`1${SMALL.stops[0].title}`);
+  expect(play().getAttribute("aria-pressed")).toBe("false");
+  expect(said.at(-1)!.dropped).toBe(true);
+  expect(screen.getByRole("complementary", { name: "Stop 1 of 1" })).toBeTruthy();
+});
+
+test("a star that unfolding took away isn't picked again when it's folded back", async () => {
+  await show();
+  fireEvent.click(star("0:tests"));
+  expect(screen.getByRole("complementary", { name: "The piece you picked" })).toBeTruthy();
+  const fold = screen.getByRole("checkbox", { name: "Fold tests, types and imports" });
+  fireEvent.click(fold);
+  expect(screen.getByRole("complementary", { name: "Stop 1 of 2" })).toBeTruthy();
+  fireEvent.click(fold);
+  expect(star("0:tests")).toBeTruthy();
+  expect(screen.getByRole("complementary", { name: "Stop 1 of 2" })).toBeTruthy();
 });
