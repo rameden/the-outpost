@@ -2,7 +2,9 @@
 // or finds the speech it already has), and each part plays as it arrives. The first part is short
 // so the voice starts quickly; the next is fetched while the current one plays.
 //
-// One thing is read at a time: starting another read stops the one that's playing.
+// One thing is read at a time: starting another read stops the one that's playing. A walkthrough's
+// narration (walkthrough/voice.ts) is a read like any other, with three things of its own: it
+// fetches its speech with timings, hears each part start, and is told how the read ended.
 
 import { TOKEN, errorText, storeGet, storeSet } from "./api.service.ts";
 
@@ -118,7 +120,21 @@ export const player = {
   dismiss: () => { if (now.state === "idle") set({ state: "idle", part: 0, parts: 0, speed: now.speed, what: "" }); },
 };
 
-export function readAloud(text: string, { what = "", from }: { what?: string; from?: string } = {}): void {
+// fetch: where a part's speech comes from (an object URL), when it isn't the plain request above.
+// heard: a part has started playing, on this element. over: the read has ended: with nothing, it
+// was read to its end; with "", it was stopped (Stop, the microphone opening, another read); else why it failed.
+export type ReadHooks = { fetch?: (part: string) => Promise<string>; heard?: (part: number, audio: HTMLAudioElement) => void; over?: (why?: string) => void };
+
+// Another voice (the browser's own, reading a walkthrough) takes the floor as a read does: what was
+// being read stops, and whatever stops a read stops it (`hush`). Answers what gives the floor back.
+export function takeFloor(hush: () => void): () => void {
+  current?.stop();
+  const mine: Controls = { stop() { current = null; hush(); }, pause() {}, resume() {}, setSpeed() {}, skip() {} };
+  current = mine;
+  return () => { if (current === mine) current = null; };
+}
+
+export function readAloud(text: string, { what = "", from, fetch: fetchSpeech = speech, heard, over: told }: { what?: string; from?: string } & ReadHooks = {}): () => void {
   current?.stop();
   const parts = chunkText(text);
   const audio = new Audio();
@@ -131,7 +147,7 @@ export function readAloud(text: string, { what = "", from }: { what?: string; fr
 
   const tell = (state: Reading["state"]) => { if (!over) set({ state, part: at + 1, parts: parts.length, speed, what, from }); };
   const fetchPart = (n: number) => {
-    if (!fetched.has(n)) fetched.set(n, speech(parts[n]));
+    if (!fetched.has(n)) fetched.set(n, fetchSpeech(parts[n]));
     return fetched.get(n)!;
   };
   const end = (error?: string) => {
@@ -143,7 +159,9 @@ export function readAloud(text: string, { what = "", from }: { what?: string; fr
     // (A part still on its way is let go when it lands.)
     for (const p of fetched.values()) void p.then((u) => URL.revokeObjectURL(u), () => {});
     if (current === controls) current = null;
-    set(error ? { state: "idle", part: 0, parts: 0, speed, what, error } : { state: "idle", part: 0, parts: 0, speed, what: "" });
+    // (Whoever asked to be told says what went wrong where it's reading; the player has nothing to show.)
+    set(error && !told ? { state: "idle", part: 0, parts: 0, speed, what, error } : { state: "idle", part: 0, parts: 0, speed, what: "" });
+    told?.(error);
   };
   async function play(n: number) {
     const mine = ++turn;
@@ -157,14 +175,14 @@ export function readAloud(text: string, { what = "", from }: { what?: string; fr
       audio.playbackRate = speed; // (a new source starts at 1× again)
       if (n + 1 < parts.length) void fetchPart(n + 1).catch(() => { /* said when its turn comes */ });
       if (!paused) await audio.play();
-      if (mine === turn) tell(paused ? "paused" : "playing");
+      if (mine === turn) { tell(paused ? "paused" : "playing"); heard?.(n, audio); }
     } catch (e) { if (mine === turn) end(errorText(e)); }
   }
   audio.onended = () => { if (at + 1 < parts.length) void play(at + 1); else end(); };
   audio.onerror = () => end("The sound couldn't be played.");
 
   const controls: Controls = {
-    stop: () => end(),
+    stop: () => end(told && ""),
     pause() { if (over) return; paused = true; audio.pause(); tell(now.state === "loading" ? "loading" : "paused"); },
     resume() {
       if (over) return;
@@ -182,4 +200,5 @@ export function readAloud(text: string, { what = "", from }: { what?: string; fr
   current = controls;
   if (!parts.length) end("There's nothing to read.");
   else void play(0);
+  return controls.stop;
 }

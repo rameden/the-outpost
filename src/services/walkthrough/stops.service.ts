@@ -63,7 +63,7 @@ const persona = (size: WalkSize) => [
   "  watch: up to three things to look at closely, each one sentence: a risk, an edge, something it leans on that the change didn't touch. An empty list when there's nothing.",
   "  say: one sentence the owner could say out loud to a teammate.",
   "  check: a question whose answer is in the edits (q), and the answer (a).",
-  "  script: the stop for the ear, two to four short sentences that will be read aloud. No brackets, no symbols, no (). It says the names of the functions it's about exactly as the code spells them, at least one of the stop's own.",
+  "  script: the stop for the ear, two to four short sentences that will be read aloud. No brackets, no symbols, no (). It says the names of the functions it's about exactly as the code spells them, at least one of the stop's own. A name that is also an ordinary word (count, lines, keys) is said with what it is, as in \"the function count\", so it's heard as a name.",
   "  edits: the handles it owns, without the brackets.",
   "- Say only what the edits show. Where you can't tell why something changed, say what changed.",
   "- Plain words and short sentences. No praise, no filler, nothing about yourself.",
