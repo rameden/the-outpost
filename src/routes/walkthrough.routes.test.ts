@@ -95,7 +95,7 @@ test("what can't be walked through is refused in words, and so is an action that
   assert.deepEqual(await ask("GET", "/api/walkthrough?link=nowhere&path=/tmp"), [404, { error: 'No linked folder named "nowhere".' }]);
   assert.deepEqual(await ask("POST", "/api/walkthrough", { link, path: dir, action: "explode" }), [400, { error: "Unknown action" }]);
   const [status, stopped] = await ask("POST", "/api/walkthrough", { link, path: dir, action: "stop" });
-  assert.deepEqual([status, stopped.ok, stopped.state], [200, false, "done"], "nothing was building");
+  assert.deepEqual([status, stopped], [200, { ok: false }], "nothing was building");
   git("switch", "-q", "main");
   const [refused, why] = await ask("POST", "/api/walkthrough", { link, path: dir });
   assert.equal(refused, 409);

@@ -32,12 +32,17 @@ test("a branch's kept ones come newest first, and the others go once a commit's 
   keepWalkthrough(walk({ id: "w3", branch: "other", head: sha("c") }));
   assert.deepEqual(keptFor(`${camp}/app`, "feature").map((w) => w.id), ["w2", "w1"]);
   assert.deepEqual(allKept().map((w) => `${w.link} ${w.branch} ${w.head[0]}`).sort(), ["app feature a", "app feature b", "app other c"]);
-  assert.equal(dropOthers(`${camp}/app`, "feature", sha("b")), 1);
+  // A build of the earlier commit that ended late takes nothing built since it began.
+  assert.equal(dropOthers(`${camp}/app`, "feature", sha("a"), "2026-12-29T10:30:00.000Z"), 0);
+  assert.equal(dropOthers(`${camp}/app`, "feature", sha("b"), "2026-12-29T10:30:00.000Z"), 1);
   assert.deepEqual(keptFor(`${camp}/app`, "feature").map((w) => w.id), ["w2"]);
   assert.deepEqual(keptFor(`${camp}/app`, "other").map((w) => w.id), ["w3"], "another branch's is left");
-  dropKept({ folder: `${camp}/app`, branch: "other", head: sha("c") });
+  const other = allKept().find((w) => w.branch === "other")!;
+  assert.equal(other.place, placeKey(`${camp}/app`, "other"));
+  dropKept(other.file);
   assert.deepEqual(keptFor(`${camp}/app`, "other"), []);
-  dropKept({ folder: `${camp}/app`, branch: "other", head: sha("c") }); // (one that's gone already: nothing happens)
+  dropKept(other.file);        // (one that's gone already: nothing happens)
+  dropKept("../settings.json"); // (and nothing that isn't one of these is ever removed)
 });
 
 test("a file that isn't a walkthrough reads as none, and is left where it is", () => {
@@ -51,4 +56,9 @@ test("a file that isn't a walkthrough reads as none, and is left where it is", (
   assert.deepEqual(keptFor(`${camp}/app`, "broken"), []);
   assert.deepEqual(allKept().map((w) => w.branch), ["feature"]);
   assert.ok(existsSync(name("d")) && existsSync(name("f")));
+});
+
+test("the folder is one of camp's private ones: it holds a linked folder's code, which the crew's file tools don't read from there", async () => {
+  const { PRIVATE_CAMP_DIRS } = await import("../services/outposts/privatecamp.service.ts");
+  assert.ok(PRIVATE_CAMP_DIRS.has(WALKTHROUGHS_DIR.split("/").pop()!));
 });

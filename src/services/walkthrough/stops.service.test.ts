@@ -298,6 +298,18 @@ test("an answer that can't be read is asked for again; the first is kept when on
   assert.equal(built.stops.stops.length, 2);
 });
 
+test("of two answers that both fail, the one with less wrong with it is kept", async () => {
+  const bad = good();
+  bad.stops[1].edits = ["e3", "e5", "e7"]; // one thing wrong
+  let n = 0;
+  setStopsRunnerForTests(async ({ model }) => ({ text: answer(++n === 1 ? bad : { title: "", stops: [], notInStop: [] }), status: "done", usage, model }));
+  const built = await ask();
+  assert.equal(n, 2);
+  assert.equal(built.checked, false);
+  assert.equal(built.stops.stops.length, 2, "the first, not the second that came back with no stops");
+  assert.deepEqual(built.failed, [`1 edit in ${TOWER} is in no stop, and the file isn't on the notInStop list: ${TOWER}#TowerScene (line 30).`]);
+});
+
 test("a cut-off answer is asked for again shorter; two that can't be read keep nothing", async () => {
   const tasks: string[] = [];
   setStopsRunnerForTests(async ({ model, task }) => { tasks.push(task); return { text: '{"stops": [{"title": "Hol', status: "cut_off", usage, model }; });

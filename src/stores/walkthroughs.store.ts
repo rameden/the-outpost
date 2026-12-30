@@ -52,18 +52,24 @@ export function keptFor(folder: string, branch: string): Walkthrough[] {
   return names().filter((n) => n.startsWith(`${key}-`)).map(read).filter((w): w is Walkthrough => w !== null).sort((a, b) => b.built.localeCompare(a.built));
 }
 
-/** Every one kept, by where it's from: enough to tell whether its branch or folder has gone. */
-export type KeptAt = Pick<Walkthrough, "link" | "folder" | "branch" | "head">;
-export const allKept = (): KeptAt[] => names().map(read).filter((w): w is Walkthrough => w !== null).map(({ link, folder, branch, head }) => ({ link, folder, branch, head }));
+/** Every one kept, by where it's from: enough to tell whether its branch or folder has gone.
+ *  `file` is its file's name and `place` its folder and branch as the name has them (placeKey). */
+export type KeptAt = Pick<Walkthrough, "link" | "folder" | "branch" | "head"> & { file: string; place: string };
+export const allKept = (): KeptAt[] => names().flatMap((file) => {
+  const w = read(file);
+  return w ? [{ link: w.link, folder: w.folder, branch: w.branch, head: w.head, file, place: file.slice(0, 16) }] : [];
+});
 
-export function dropKept(at: Pick<KeptAt, "folder" | "branch" | "head">): void {
-  rmSync(pathOf(nameOf(at.folder, at.branch, at.head)), { force: true });
+/** Lets go of one, by its file's name (not worked out again from its folder, which may be gone). */
+export function dropKept(file: string): void {
+  if (NAME.test(file)) rmSync(pathOf(file), { force: true });
 }
 
-/** Lets go of the branch's others once this commit's is kept. How many went. */
-export function dropOthers(folder: string, branch: string, head: string): number {
+/** Lets go of the branch's others once this commit's is kept: those built before `before` (an ISO
+ *  time), so one built since for a later commit is never taken by a build that ended late. How many went. */
+export function dropOthers(folder: string, branch: string, head: string, before: string): number {
   const keep = nameOf(folder, branch, head), key = placeKey(folder, branch);
-  const gone = names().filter((n) => n.startsWith(`${key}-`) && n !== keep);
+  const gone = names().filter((n) => n.startsWith(`${key}-`) && n !== keep && (read(n)?.built ?? "") < before);
   for (const n of gone) rmSync(pathOf(n), { force: true });
   return gone.length;
 }

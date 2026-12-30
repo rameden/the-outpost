@@ -130,6 +130,11 @@ test("the same commit asked for again gives the kept one back, and asks no model
   assert.equal((await buildWalkthrough(at, { again: true })).state, "building");
   assert.equal((await settled(at)).state, "done");
   assert.equal(asks, 1);
+  // One asked for anew that comes to nothing leaves the kept one, and says why beside it.
+  setStopsRunnerForTests(async () => { throw new Error("The model couldn't be reached."); });
+  await buildWalkthrough(at, { again: true });
+  const left = await settled(at);
+  assert.deepEqual({ state: left.state, error: left.error, title: left.walkthrough!.title }, { state: "done", error: "The model couldn't be reached.", title: "Greetings in full" });
 });
 
 test("after a new commit the kept one is behind, and one built for the new commit takes its place", async () => {
@@ -213,6 +218,59 @@ test("a build can be stopped, and nothing is built while everything is paused", 
   assert.equal((await settled(at)).state, "failed");
   assert.equal(asks, 0);
   setFactsReaderForTests(null);
+});
+
+test("a build asked for at a new commit ends the one before it, and a build is stopped wherever the folder is now", async () => {
+  const text = (mark: string) => lines("export function greet(name: string) {", `  return \`Hello, \${name}${mark}\`;`, "}", "", "export function part(name: string) {", "  return `Goodbye, ${name}`;", "}");
+  const first = r.commit("greet.ts", text(";"), "One");
+  // A build that pays no heed to being stopped, and answers late.
+  let release!: () => void;
+  const held = new Promise<void>((ok) => { release = ok; });
+  let late = 0;
+  setStopsRunnerForTests(async (o) => { await held; late++; return answering()(o); });
+  assert.equal((await buildWalkthrough(at)).state, "building");
+  const second = r.commit("greet.ts", text(":"), "Two");
+  assert.notEqual((await walkStatus(at)).state, "building", "the build under way is of the commit before");
+  setStopsRunnerForTests(answering());
+  assert.equal((await buildWalkthrough(at)).state, "building");
+  assert.equal((await settled(at)).state, "done");
+  release();
+  for (let i = 0; i < 400 && (!late || besideWork().size); i++) await new Promise((ok) => setTimeout(ok, 10));
+  assert.deepEqual(keptFor(r.dir, "feature").map((w) => w.head), [second], "the earlier commit's build, ended, kept nothing and took nothing");
+  assert.ok(first !== second);
+
+  // Stopped from a folder that has since left the branch altogether.
+  r.commit("greet.ts", text("?"), "Three");
+  let asked = false;
+  setStopsRunnerForTests(({ signal }) => new Promise((_, no) => { asked = true; signal.addEventListener("abort", () => no(new Error("aborted"))); }));
+  assert.equal((await buildWalkthrough(at)).state, "building");
+  for (let i = 0; i < 400 && !asked; i++) await new Promise((ok) => setTimeout(ok, 10));
+  r.git("switch", "-q", "main");
+  assert.equal(await stopWalkthrough(at), true);
+  for (let i = 0; i < 400 && besideWork().size; i++) await new Promise((ok) => setTimeout(ok, 10));
+  r.git("switch", "-q", "feature");
+  assert.deepEqual({ state: (await walkStatus(at)).state, error: (await walkStatus(at)).error }, { state: "failed", error: "It was stopped before it was built." });
+});
+
+test("the branch's own commits are those on no copy of the default branch: a stale master and a remote's main that's behind don't add to them", async () => {
+  const other = repo();
+  const here = { link: other.link, path: other.dir };
+  const main = other.git("rev-parse", "main"), root = other.git("rev-list", "--max-parents=0", "HEAD");
+  // main moves on locally past what the remote is known to have, the branch is cut from there, and a master is left at the first commit.
+  other.git("switch", "-q", "main");
+  const ahead = other.commit("notes.md", "Kept on main, not pushed yet.\n", "Notes on main");
+  other.git("update-ref", "refs/remotes/origin/main", main);
+  other.git("update-ref", "refs/heads/master", root);
+  other.git("switch", "-qc", "from-local-main");
+  other.commit("greet.ts", lines("export function greet() {", "  return 2;", "}"), "Two");
+  setStopsRunnerForTests(answering((told) => oneStop(handlesIn(told), { words: "greet() gives two.", script: "greet gives two." })));
+  await buildWalkthrough(here);
+  const got = await settled(here);
+  assert.equal(got.state, "done");
+  assert.equal(got.walkthrough!.base, ahead, "where it left local main, which is nearer than the remote's main or the old master");
+  assert.ok(!got.walkthrough!.facts.pieces.some((p) => p.file === "notes.md"), "main's own commit isn't the branch's");
+  removeLink(other.link);
+  assert.equal(await letGoOfWalkthroughs(), 1, "and with its link gone, so is what was kept for it");
 });
 
 test("a change too large for one turn isn't sent to the model", async () => {

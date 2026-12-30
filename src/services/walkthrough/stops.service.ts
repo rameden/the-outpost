@@ -324,8 +324,10 @@ export async function writeStops(o: { id: string; facts: Facts; commits: Commit[
   if (first.stops && !firstFailed.length) return { stops: settled(first.stops, o.facts), checked: true, failed: [], asks, model, usage, costUsd };
 
   const second = await ask(again(first.text, firstFailed));
-  const kept = second.stops ?? first.stops;
-  if (!kept) throw new Error("The model's answer couldn't be read as stops, twice. Nothing was kept.");
-  const failed = checkStops(kept, o.facts, forPage);
-  return { stops: settled(kept, o.facts), checked: !failed.length, failed, asks, model, usage, costUsd };
+  // The answer with less wrong with it is the one kept: a second go that came back worse (no stops
+  // at all, say) doesn't take the place of a first with one thing to put right.
+  const tried = [second.stops, first.stops].filter((s): s is Stops => s !== null).map((s) => ({ stops: s, failed: checkStops(s, o.facts, forPage) }));
+  if (!tried.length) throw new Error("The model's answer couldn't be read as stops, twice. Nothing was kept.");
+  const kept = tried.reduce((a, b) => (b.failed.length < a.failed.length ? b : a));
+  return { stops: settled(kept.stops, o.facts), checked: !kept.failed.length, failed: kept.failed, asks, model, usage, costUsd };
 }

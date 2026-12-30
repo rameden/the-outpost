@@ -53,11 +53,17 @@ async function placeAt(at: At): Promise<Place> {
   const defaults = await defaultBranches(folder);
   if (defaults.has(branch)) throw refuse(409, `${branch} is the repository's default branch. A walkthrough explains what a branch adds to it.`);
   const head = await git(folder, ["rev-parse", "HEAD"]);
-  // Where it left the default branch: against the remote's when this checkout has heard of it (origin/HEAD's own first), else the local one.
+  // Where it left the default branch. That branch can be here twice over (the remote's copy and the
+  // local one, which may be ahead of it or long behind) and under a stale second name (a master kept
+  // after the move to main), so every one there is asked, and the nearest answer is where it left:
+  // commits that are on any copy of the default branch aren't the branch's own.
   const refs = new Set((await git(folder, ["for-each-ref", "refs/remotes/origin", "refs/heads", "--format=%(refname)"])).split("\n"));
-  const names = [...defaults].reverse();
-  const from = [...names.map((d) => `refs/remotes/origin/${d}`), ...names.map((d) => `refs/heads/${d}`)].find((r) => refs.has(r));
-  const base = from ? await askGit(folder, ["merge-base", from, "HEAD"]) : "";
+  let base = "", fewest = Infinity;
+  for (const ref of [...defaults].flatMap((d) => [`refs/remotes/origin/${d}`, `refs/heads/${d}`]).filter((r) => refs.has(r))) {
+    const left = await askGit(folder, ["merge-base", ref, "HEAD"]);
+    const own = left ? Number(await askGit(folder, ["rev-list", "--count", `${left}..HEAD`])) : NaN;
+    if (Number.isFinite(own) && own < fewest) { base = left; fewest = own; }
+  }
   if (!base) throw refuse(409, "This repository has no main or master branch to compare the branch with.");
   if (base === head) throw refuse(409, `${branch} has no commits of its own yet, so there's nothing to walk through.`);
   return { link, folder, branch, head, base, project: projectOfLink(link.name) };
@@ -91,19 +97,23 @@ function factsOf(p: Place): Promise<Read> {
 
 // ---------- Where one stands ----------
 
-const going = new Map<string, string>();   // a commit being built → the build's id
-const came = new Map<string, string>();    // a commit whose last build came to nothing → why
+// One build at a time for a folder's branch, whatever commit it's of: a build asked for at a new
+// commit ends the one before it. A commit whose last build came to nothing, and why, is kept until
+// the next build of it or a restart.
+type Going = { id: string; head: string; folder: string };
+const going = new Map<string, Going>();    // a folder's branch (placeKey) → its build
+const came = new Map<string, string>();    // a commit (keyOf) → why its last build came to nothing
 const keyOf = (p: Pick<Place, "folder" | "branch" | "head">) => `${placeKey(p.folder, p.branch)}-${p.head}`;
 const stateOf = (w: Walkthrough) => (w.checked ? "done" as const : "unchecked" as const);
 
 function statusOf(p: Place): WalkStatus {
-  const key = keyOf(p);
   const here = keptAt(p.folder, p.branch, p.head);
   const shown = here ?? keptFor(p.folder, p.branch)[0];
+  const why = came.get(keyOf(p));
   const said = { branch: p.branch, head: p.head, behind: !!shown && shown.head !== p.head, ...(shown ? { walkthrough: shown } : {}) };
-  if (going.has(key)) return { state: "building", ...said };
-  if (here) return { state: stateOf(here), ...said };
-  if (came.has(key)) return { state: "failed", ...said, error: came.get(key)! };
+  if (going.get(placeKey(p.folder, p.branch))?.head === p.head) return { state: "building", ...said };
+  if (here) return { state: stateOf(here), ...said, ...(why ? { error: why } : {}) }; // (kept, and a later build of it came to nothing)
+  if (why) return { state: "failed", ...said, error: why };
   return { state: shown ? stateOf(shown) : "none", ...said };
 }
 
@@ -126,14 +136,16 @@ const changed = () => emit({ type: "changed", what: "walkthrough" });
  *  already kept, and given back as it is). again: build it anew although this commit has one. */
 export async function buildWalkthrough(at: At, o: { again?: boolean } = {}): Promise<WalkStatus> {
   const p = await placeAt(at);
-  const key = keyOf(p);
-  if (going.has(key) || (!o.again && keptAt(p.folder, p.branch, p.head))) return statusOf(p);
+  const key = keyOf(p), place = placeKey(p.folder, p.branch);
+  const now = going.get(place);
+  if (now?.head === p.head || (!o.again && keptAt(p.folder, p.branch, p.head))) return statusOf(p);
   if (isPaused()) throw refuse(409, "Everything is paused, walkthroughs too. /resume to carry on.");
+  if (now) stopBeside(now.id); // the branch has moved on since that one was asked for: it would be behind when it's done
   const id = randomUUID();
-  going.set(key, id);
+  going.set(place, { id, head: p.head, folder: canon(p.folder) });
   came.delete(key);
   startBeside(async (signal) => {
-    const started = Date.now();
+    const started = new Date();
     try {
       const { facts, commits } = await factsOf(p);
       if (signal.aborted) throw new Error("stopped"); // (stopped while the facts were read: no model is asked)
@@ -145,15 +157,15 @@ export async function buildWalkthrough(at: At, o: { again?: boolean } = {}): Pro
       const w: Walkthrough = {
         ...built.stops, id, link: p.link.name, folder: p.folder, branch: p.branch, base: p.base, head: p.head, built: new Date().toISOString(),
         size: walkSize({ ...sizeOf(facts), stops: built.stops.stops.length }), facts, checked: built.checked, failed: built.failed, estimate,
-        took: { model: built.model, seconds: Math.round((Date.now() - started) / 1000), asks: built.asks,
+        took: { model: built.model, seconds: Math.round((Date.now() - started.getTime()) / 1000), asks: built.asks,
           input: built.usage.input + built.usage.cacheRead + built.usage.cacheWrite, output: built.usage.output, costUsd: built.costUsd },
       };
       keepWalkthrough(w);
-      dropOthers(p.folder, p.branch, p.head);
+      dropOthers(p.folder, p.branch, p.head, started.toISOString()); // (never one built since this began)
     } catch (err) {
       came.set(key, signal.aborted ? "It was stopped before it was built." : String((err as Error)?.message ?? err));
     } finally {
-      going.delete(key);
+      if (going.get(place)?.id === id) going.delete(place);
       changed();
     }
   }, id);
@@ -161,10 +173,14 @@ export async function buildWalkthrough(at: At, o: { again?: boolean } = {}): Pro
   return statusOf(p);
 }
 
-/** Stop the build of the folder's branch as it is now. False when none is under way. */
+/** Stop whatever is being built in the folder. It's found by the folder alone, so a build can be
+ *  stopped after the folder has moved to another commit or branch. False when none is under way. */
 export async function stopWalkthrough(at: At): Promise<boolean> {
-  const id = going.get(keyOf(await placeAt(at)));
-  return !!id && stopBeside(id);
+  let folder: string;
+  try { folder = canon(await checked(at)); } catch (e) { if (isGitCut(e)) throw e; throw refuse(404, (e as Error).message); }
+  let stopped = false;
+  for (const g of going.values()) if (g.folder === folder && stopBeside(g.id)) stopped = true;
+  return stopped;
 }
 
 // ---------- Letting go ----------
@@ -180,7 +196,7 @@ export async function letGoOfWalkthroughs(): Promise<number> {
       try { there = !!(await askGit(link!.path, ["rev-parse", "--verify", "--quiet", `refs/heads/${w.branch}`])); }
       catch { continue; } // no answer: not "the branch is gone"
     }
-    if (!there && !going.has(keyOf(w))) { dropKept(w); gone++; }
+    if (!there && !going.has(w.place)) { dropKept(w.file); gone++; }
   }
   return gone;
 }

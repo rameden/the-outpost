@@ -224,5 +224,5 @@ export type WalkStatus = {
   head: string;
   behind: boolean;
   walkthrough?: Walkthrough;
-  error?: string;     // why the last build came to nothing (`failed`)
+  error?: string;     // why the last build of this commit came to nothing: with `failed`, or beside a kept one that was asked for anew
 };
