@@ -1,5 +1,6 @@
-/* What only the Tour has: the chapter rail, a chapter and its stops, the crew's cards with the pack
-   picker, and a chapter still in outline. The build adds it after site.css (scripts/site-build.ts). */
+/* What only the Tour has: the chapter rail, a chapter and its stops, the run stepped through, a film
+   played where it stands, the crew's cards with the pack picker, and a chapter still in outline.
+   The build adds it after site.css (scripts/site-build.ts). */
 
 .tour { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; align-items: start; }
 .rail { position: sticky; top: 84px; padding-top: 56px; }
@@ -30,6 +31,50 @@
 .stop ul { margin: 12px 0 0; padding: 0 0 0 18px; color: var(--muted); font-size: 15px; }
 .stop ul li { margin: 4px 0; }
 .stop .more { display: inline-block; margin-top: 12px; font-size: 14.5px; font-weight: 600; }
+
+/* The run, stepped through. As built, and without the script: a numbered list, each step's words over its picture. */
+.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.steps > li { counter-increment: step; padding: 22px 0; border-top: 1px solid var(--border); }
+.steps > li:first-child { border-top: 0; padding-top: 0; }
+.steps h3 { font-size: 20px; }
+.steps h3::before { content: counter(step); font: 400 13px var(--mono); color: var(--accent-deep); margin-right: 10px; }
+.steps .say p { color: var(--muted); margin: 6px 0 14px; max-width: 62ch; }
+.ctl { display: none; }
+/* With it (stepper.ts adds .live): the headings in a row, then the open step's line, Back and Next, and its picture. */
+.run.live { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.run.live .steps, .run.live .steps > li, .run.live .say { display: contents; }
+.run.live h3 { grid-row: 1; font-size: 16.5px; }
+.run.live h3::before { content: none; }
+.run.live h3 button { display: flex; gap: 8px; align-items: baseline; width: 100%; height: 100%; padding: 0 8px 10px 0; background: none; border: 0; border-bottom: 2px solid var(--border); border-radius: 0; color: var(--muted); text-align: left; }
+.run.live h3 button .n { font: 400 13px var(--mono); color: var(--faint); }
+.run.live h3 button:hover { color: var(--text); }
+.run.live li[aria-current] h3 button { color: var(--text); border-bottom-color: var(--accent); }
+.run.live li[aria-current] h3 button .n { color: var(--accent-deep); }
+.run.live .say p { grid-row: 2; grid-column: 1 / -1; display: none; margin: 16px 0 0; min-height: 3.2em; }
+.run.live li[aria-current] .say p { display: block; }
+.run.live .ctl { grid-row: 3; grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 12px 0 16px; }
+.run.live .ctl .meta { margin-left: 6px; }
+.run.live .ctl button:disabled { opacity: .45; cursor: default; }
+.run.live .steps figure, .run.live .steps .todo-shot { grid-row: 4; grid-column: 1 / -1; }
+.run.live li:not([aria-current]) > figure, .run.live li:not([aria-current]) > .todo-shot { display: none; }
+
+/* A film, played where it stands: its still under Play, then (reel.ts) the film in a frame over it,
+   as tall as its 16:9 stage and the transport bar under that. */
+.reel { margin: 28px 0 0; container-type: inline-size; }
+.reel .screen { position: relative; aspect-ratio: 16 / 9; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.reel .still { position: absolute; inset: 0; }
+.reel img { width: 100%; height: 100%; object-fit: cover; }
+.reel img.for-dark, [data-theme="dark"] .reel img.for-light { display: none; }
+[data-theme="dark"] .reel img.for-dark { display: block; }
+.reel .play { position: absolute; left: 16px; bottom: 16px; }
+.reel .play span { font: 400 13px var(--mono); opacity: .85; }
+.reel iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
+.reel.loading .play { opacity: .6; pointer-events: none; }
+.reel.playing .screen { aspect-ratio: auto; height: calc(56.25cqw + 50px); }
+.reel.playing .still, .reel.playing .play { display: none; }
+.reel.playing iframe { visibility: visible; }
+.reel figcaption { margin-top: 10px; font-size: 14.5px; color: var(--muted); }
+.reel figcaption b { font-family: var(--display); color: var(--text); }
 
 /* The crew: a pack to wear, and the seven */
 .packs { display: grid; grid-template-columns: repeat(6, 1fr); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
@@ -78,6 +123,11 @@
   .chapter > header h2 { font-size: 26px; }
   .packs { grid-template-columns: repeat(3, 1fr); }
   .crew article { padding: 16px; }
+  /* The run's headings: each a number, and the open one with its words */
+  .run.live { grid-template-columns: repeat(5, auto) minmax(0, 1fr); }
+  .run.live h3 button { padding-right: 14px; }
+  .run.live li:not([aria-current]) h3 .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reel .play { left: 10px; bottom: 10px; }
 }
 
 /* Without the script there is no pack to pick: the crew stands under the Guild's names. */

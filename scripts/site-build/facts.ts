@@ -10,7 +10,7 @@ import { build } from "esbuild";
 import { BUILT_IN } from "../../src/config/builtin.ts";
 import { COMMAND_REGISTRY } from "../../src/shared/commands.ts";
 import { PACKS, PACK_CREW, PACK_PALETTES, type PackCrewId, type PackWords } from "../../src/shared/packs.ts";
-import { SITE_FONTS, SITE_SHOT } from "../../src/services/outposts/site-files.service.ts";
+import { SITE_FILMS, SITE_FONTS, SITE_SHOT } from "../../src/services/outposts/site-files.service.ts";
 
 export const ROOT = join(import.meta.dirname, "..", "..");
 const read = (...at: string[]) => readFileSync(join(ROOT, ...at), "utf8");
@@ -47,7 +47,7 @@ export type Facts = {
   css: (sheet: string, fontsAt: string) => string;
   fonts: string[];                     // those files' names, in FACES' order
   shot: (name: string, side: "light" | "dark") => Shot | null;      // a screenshot in docs/shots, if it's there
-  film: (file: string) => boolean;                                  // whether docs/films has that film
+  film: (file: string) => boolean;                                  // whether docs/films has that film, and an outpost would serve it (SITE_FILMS)
   card: boolean;                                                    // whether docs/og.png, the picture a shared link shows, is there
   ground: { light: string; dark: string };                          // the page's own colour (--bg) on each side
   heading: (doc: string, anchor: string) => boolean;                // whether docs/<doc> has that heading
@@ -203,7 +203,7 @@ export async function facts(): Promise<Facts> {
     css: (sheet, fontsAt) => `${fontCss(fontsAt)}\n${colours(sheet, crew, palettes.map((p) => p.id))}\n${sheet}`,
     fonts: faces.map((face) => face.file),
     shot,
-    film: (file) => /^[a-z0-9][a-z0-9-]*\.html$/.test(file) && existsSync(join(ROOT, "docs/films", file)),
+    film: (file) => SITE_FILMS.includes(file) && existsSync(join(ROOT, "docs/films", file)),
     card: existsSync(join(ROOT, "docs/og.png")),
     ground: ground(),
     heading: (doc, anchor) => {

@@ -10,7 +10,7 @@ export const crew: Chapter = {
   stops: [
     {
       title: "One of your own",
-      picture: { todo: "the crew dialog with a member drafted from one line, before they're added" },
+      picture: { shot: "crew-draft", alt: "The New crew member dialog in a demo outpost. One line about the job has been drafted into a name, a role, a way of working and an icon, and the button that adds them hasn't been pressed." },
       what: "Describe who you need in a line and the outpost drafts them: a name, a role, what they may do, and a mark for their ring.",
       why: "For a trade the {#crew} don't cover, like design or data.",
       bullets: [
@@ -21,7 +21,7 @@ export const crew: Chapter = {
     },
     {
       title: "Badges",
-      picture: { todo: "a crew member's page, with the badges they've earned on their shelf" },
+      picture: { shot: "badges", alt: "A crew member's page in a demo outpost, open on About. Under four figures for their runs is a shelf of badges: the first is earned, with its date, and the others show how far along each is." },
       what: "Each of the {crew} earns badges for work they finish: a first {quest}, a run of them in a row, a long one seen through.",
       why: "They show who has done what, and once earned they're kept.",
       bullets: [

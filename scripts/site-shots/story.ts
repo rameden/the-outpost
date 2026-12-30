@@ -19,7 +19,7 @@ export const PERSON = "Robin";
 export const ASK = "Research how other agent harnesses handle memory, then write it up as a short doc.";
 export const PLAN = [
   "1. Scout: survey how four open-source agent harnesses keep memory between runs (plain notes files, vector recall, rolling summaries), with a source for each claim.",
-  "2. Scribe: turn the findings into a one-page doc, outputs/agent-memory.md, with a comparison table and a short recommendation.",
+  "2. Scribe: turn the findings into a one-page doc, agent-memory.md, with a comparison table and a short recommendation.",
   "3. Warden: check the doc against the Scout's sources and flag anything it can't back up.",
 ].join("\n");
 const SPLIT = "This is research, then writing, then a check. Here's how I'd split it.";
@@ -31,11 +31,11 @@ const STEPS = [
   },
   {
     who: "scribe", say: "The Scout is back with three patterns. The Scribe writes them up.",
-    brief: "Turn the Scout's findings into a one-page doc, outputs/agent-memory.md: a short opening, the comparison table, and a recommendation in two or three sentences. Keep the Scout's sources.",
+    brief: "Turn the Scout's findings into a one-page doc, agent-memory.md in your outputs folder: a short opening, the comparison table, and a recommendation in two or three sentences. Keep the Scout's sources.",
   },
   {
     who: "warden", say: "The doc is written. The Warden checks it against the sources.",
-    brief: "Check outputs/agent-memory.md against the Scout's sources. Flag any claim the sources don't back up, and say plainly if there is none.",
+    brief: "Check the Scribe's doc, camp/agents/scribe/outputs/agent-memory.md, against the Scout's sources. Flag any claim the sources don't back up, and say plainly if there is none.",
   },
 ] as const;
 
@@ -69,10 +69,25 @@ Start with notes files: they are the only pattern a person can read and correct.
 `;
 
 const REPORTS: Record<string, string> = {
-  Scribe: "Wrote `outputs/agent-memory.md`: one page, with the comparison table and a three-sentence recommendation (start with notes files, add recall by meaning when they outgrow one read). The Scout's sources are kept at the foot.",
+  Scribe: "Wrote `camp/agents/scribe/outputs/agent-memory.md`: one page, with the comparison table and a three-sentence recommendation (start with notes files, add recall by meaning when they outgrow one read). The Scout's sources are kept at the foot.",
   Warden: "Checked the doc against the Scout's sources. Every row of the table is backed. One thing to soften: \"most pair plain notes with another\" is two of four, so I'd say \"two of the four\".",
 };
-const DONE = "Done. The doc is at `outputs/agent-memory.md`: three patterns, a comparison table and a recommendation to start with notes files. The Warden backed every row and asked for one softer phrase, \"two of the four\", which you may want before you share it.";
+const DONE = "Done. The doc is at `camp/agents/scribe/outputs/agent-memory.md`: three patterns, a comparison table and a recommendation to start with notes files. The Warden backed every row and asked for one softer phrase, \"two of the four\". The button below sends that fix to the Scribe.";
+// The one obvious move the run leaves, offered as a button under that reply (nextstep.service.ts).
+export const NEXT = { adventurer: "scribe", label: "Soften the phrase", size: "small", brief: "In camp/agents/scribe/outputs/agent-memory.md, change \"most pair plain notes with another\" to \"two of the four pair plain notes with another\", as the Warden asked. Change nothing else." };
+
+// A crew member of your own, drafted from one line (the crew dialog, draft.service.ts): the line
+// Robin types, and what the small model answers with.
+export const NEWCOMER = "Reads our weekly analytics exports and says what changed, with the numbers.";
+const DRAFT = {
+  name: "Analyst", emoji: "", color: "", role: "Reads the weekly analytics exports and reports what changed",
+  persona: "You read the numbers the team exports each week and say what changed, how much, and since when. Lead with the two or three changes that matter, give each its figure, and say plainly when a change is too small to mean anything.",
+  personality: "Careful, brief, and never rounds a number to make a point.",
+  handles: "Weekly figures, comparisons with last week and last month, and a short written summary.",
+  notFor: "Code, research on the web, or polished writing.",
+  abilities: { web: false, write: "outputs", shell: false, wiki: true },
+  icon: [{ line: [5, 20, 5, 13] }, { line: [10, 20, 10, 8] }, { line: [15, 20, 15, 11] }, { line: [20, 20, 20, 4] }],
+};
 
 // The second ask, left waiting on its plan.
 export const SECOND = "Draft the release notes for 2.4 from this month's merged pull requests.";
@@ -117,29 +132,40 @@ function quartermaster(body: any): Reply {
   const sent = calls.filter((c) => c.name === "dispatch"), back = sent.filter((c) => c.result !== undefined);
   if (back.length < sent.length) return { text: "Waiting on the step that's out." };
   const next = STEPS[back.length];
-  return next ? { text: next.say, tools: [{ name: "dispatch", input: { adventurer: next.who, brief: next.brief, step: back.length + 1 } }] } : { text: DONE };
+  if (next) return { text: next.say, tools: [{ name: "dispatch", input: { adventurer: next.who, brief: next.brief, step: back.length + 1 } }] };
+  // All three are back: the next step is offered, and then the summary that says what its button does.
+  return calls.some((c) => c.name === "offer_next_step") ? { text: DONE } : { tools: [{ name: "offer_next_step", input: NEXT }] };
 }
 
-function scribe(body: any): Reply {
+// held: something to wait for before the report goes back (a picture of the run with this step still out).
+async function scribe(body: any, held?: Promise<void>): Promise<Reply> {
   const wrote = callsIn(body).find((c) => c.name === "write_file");
-  return wrote ? { text: REPORTS.Scribe, delayMs: TOOK.Scribe } : { tools: [{ name: "write_file", input: { path: "outputs/agent-memory.md", content: DOC } }] };
+  if (!wrote) return { tools: [{ name: "write_file", input: { path: "camp/agents/scribe/outputs/agent-memory.md", content: DOC } }] };
+  await held;
+  return { text: REPORTS.Scribe, delayMs: TOOK.Scribe };
 }
 
 export type StandIn = Awaited<ReturnType<typeof startStandIn>>;
 
 export async function startStandIn(o: { log?: (line: string) => void } = {}) {
+  let held: Promise<void> | undefined;
   const api = await startFakeApi((body) => {
     const who = whoAsks(body);
     o.log?.(`model ← ${who} (${body.messages.length} messages)${body.stream ? "" : ", whole"}`);
     if (who === "Quartermaster") return quartermaster(body);
     if (who === "Scout") return { text: FINDINGS, delayMs: TOOK.Scout };
-    if (who === "Scribe") return scribe(body);
+    if (who === "Scribe") return scribe(body, held);
     if (who === "Warden") return { text: REPORTS.Warden, delayMs: TOOK.Warden };
+    // The crew dialog's small model, asked to draft a crew member from a line about them.
+    if (!body.stream && String(textOf(body.system)).startsWith("You set up a new member of a small team of AI agents")) return { text: JSON.stringify(DRAFT), whole: true };
     // Anyone else (a small job of the outpost's own: a title, a summary): a word, in the form it was asked for.
     return { text: "ok", whole: !body.stream };
   });
   return {
     url: api.url, seen: api.seen, close: api.close,
+    // Keeps the Scribe's report back until the returned function is called, so the run can be
+    // pictured with the second step out and the third waiting.
+    hold: () => { let free = () => {}; held = new Promise<void>((ok) => { free = ok; }); return () => { held = undefined; free(); }; },
     // What the outpost's server is told, so its crew asks here and nowhere else.
     env: { CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "site-shots-key-not-real", ANTHROPIC_BASE_URL: api.url, OUTPOST_RULE_SAMPLE: "0" },
   };
