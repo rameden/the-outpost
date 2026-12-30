@@ -269,8 +269,8 @@ export function Connectors({ S, refresh, at = "" }: Panel & { at?: string }) {
   // A server's changed tools, looked at (and on this machine, accepted) in a dialog of their own.
   const [reviewing, setReviewing] = useState<string | null>(null);
   const here = S.here !== false;
-  // The confidential projects that switch a remote server on in their own settings, by name.
-  const usedIn = (server: string) => (S.history?.projects ?? []).filter((p) => p.settings?.web === "careful" && p.settings.connectors?.includes(server)).map((p) => p.name);
+  // The confidential projects that switch a remote server on in their own settings, by name: as it's reached now.
+  const usedIn = (c: { name: string; host?: string }) => (S.history?.projects ?? []).filter((p) => p.settings?.web === "careful" && !!c.host && p.settings.connectors?.[c.name] === c.host).map((p) => p.name);
   async function signOut(name: string) {
     setSigning(name);
     try { await api("/api/mcp/signout", { name }); refresh(); } catch (e) { complain(errorText(e)); }
@@ -300,7 +300,7 @@ export function Connectors({ S, refresh, at = "" }: Panel & { at?: string }) {
             <div className="meta">For: {agents} · {c.allowWrite ? "can make changes (asks first)" : "read-only"}</div>
             {remote && <div className="meta">{c.confidentialOk
               ? <>Used in every confidential project whose web access is “On, confidential” (<code>"confidentialOk": true</code> in its entry), not in ones with the web off.</>
-              : <>Left out of confidential projects: what the {w("crew")} sends it leaves this machine. {usedIn(c.name).length ? <>Switched on in {usedIn(c.name).join(", ")}. </> : ""}A project whose web access is “On, confidential” has a switch for it in its settings, under Defaults for this project.</>}</div>}
+              : <>Left out of confidential projects: what the {w("crew")} sends it leaves this machine. {usedIn(c).length ? <>Switched on in {usedIn(c).join(", ")}. </> : ""}A project whose web access is “On, confidential” has a switch for it in its settings, under Defaults for this project.</>}</div>}
             {c.notForTriggers && <div className="meta">Not given to a run a trigger started with nobody watching: {c.notForTriggers === "Slack" ? "anyone in the workspace can write in Slack" : "anyone can write on GitHub"}.</div>}
             {!remote && <div className="meta">{c.noWeb
               ? <>Used in projects with the web off too: its entry says it doesn't use the web (<code>"noWeb": true</code>).</>
