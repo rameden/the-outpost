@@ -962,7 +962,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
             setWorkChoice((c) => { const next = { ...c }; for (const l of everyFolder) { if (v) next[l] = v; else if (next[l] === LEFT_OUT) delete next[l]; } return next; });
           }}
           onBranch={switchBranch}
-          onJira={(issue) => { void attachJira(issue); focus(); }} onLinear={(issue) => { void attachJira(issue, "linear"); focus(); }} onConnectJira={() => say({ do: "command", name: "connectors" })}
+          onJira={(issue) => { void attachJira(issue); focus(); }} onLinear={(issue) => { void attachJira(issue, "linear"); focus(); }} onConnectJira={(tile) => say({ do: "command", name: "connectors", arg: tile })}
           onWork={(link, v) => {
             // Outside a project the linked checkout has to be asked for ("use"), and "not used" is no pick at all.
             const kept = followsUp ? replyPick(v, !!notUsed?.includes(link)) : optIn ? outsidePick(v) : v;

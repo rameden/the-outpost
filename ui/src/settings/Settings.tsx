@@ -35,8 +35,9 @@ import "../styles/memory-view.css";
 export { isSettingsSection, type SettingsSection } from "./sections.ts";
 
 // ---------- The page ----------
-export function Settings({ S, section, setSection, refresh, onAttachLink, onClose, onOpenActivity, onAddCrew, onEditCrew }: {
+export function Settings({ S, section, at, setSection, refresh, onAttachLink, onClose, onOpenActivity, onAddCrew, onEditCrew }: {
   S: CampState | null; section: SettingsSection; setSection: (s: SettingsSection) => void; refresh: () => void;
+  at?: string; // the tile of the section that's open on arrival, for a way in that means one (Connectors' "jira")
   onAttachLink: (link: Link) => void; onClose: () => void;
   // Ways out of Settings to the pages its lines point at: a tab of Activity (the inbox, scheduled jobs), and Memory.
   onOpenActivity?: (tab: ActivityTab) => void; // out of Settings to an Activity tab: the Inbox, Scheduled jobs
@@ -66,7 +67,7 @@ export function Settings({ S, section, setSection, refresh, onAttachLink, onClos
             : section === "memory" ? <MemoryPage S={S} refresh={refresh} />
             : section === "skills" ? <><SkillProposals S={S} onOpenInbox={onOpenActivity && (() => onOpenActivity("inbox"))} /><LearningSettings S={S} refresh={refresh} /><SkillImport S={S} refresh={refresh} /><InstalledSkills S={S} refresh={refresh} /><ArchivedSkills S={S} refresh={refresh} /></>
             : section === "folders" ? <FoldersPage S={S} refresh={refresh} onAttachLink={(l) => { onAttachLink(l); onClose(); }} onOpenAutomatic={() => setSection("automatic")} />
-            : <Connectors S={S} refresh={refresh} />}
+            : <Connectors S={S} refresh={refresh} at={at} />}
           {/* What a button here couldn't do: the page's own line by the message box is behind this. */}
           <StatusLine />
     </SettingsFrame>

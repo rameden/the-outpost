@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { camp, posts, show, stubPosts } from "../settings/settings.fixtures.tsx";
+import { serverTile } from "../settings/sections.ts";
 
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -40,6 +41,24 @@ test("one card is open at a time, across the accounts and the servers", () => {
   expect(screen.getAllByRole("region")).toHaveLength(1);
   expect(screen.queryByLabelText("Jira address")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Close github" }));
+  expect(screen.queryByRole("region")).toBeNull();
+});
+
+test("a way in that means one connector arrives with its card open: an account's, or a server's by its name", () => {
+  show("connectors", withServers(), "jira");
+  expect(within(screen.getByRole("region", { name: "Jira" })).getByLabelText("Jira address")).toBeTruthy();
+  expect(screen.getAllByRole("region")).toHaveLength(1);
+  // It's only where the page starts: another tile opens over it, and it closes, as ever.
+  expect(within(card("github")).getByText("Remote")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close github" }));
+  expect(screen.queryByRole("region")).toBeNull();
+  cleanup();
+  show("connectors", withServers(), serverTile("github"));
+  expect(screen.getByRole("region", { name: "github" }).textContent).toContain("At mcp.example.com");
+  expect(tile("github").getAttribute("aria-expanded")).toBe("true");
+  cleanup();
+  // One that isn't here (a server since taken out of camp/mcp.json) opens nothing.
+  show("connectors", withServers(), serverTile("gone"));
   expect(screen.queryByRole("region")).toBeNull();
 });
 

@@ -316,7 +316,7 @@ test("no Slack server, or one that wants signing in to: the view says so, points
   expect(screen.getByText("Slack needs signing in to")).toBeTruthy();
   fireEvent.click(button("Open Connectors"));
   off();
-  expect(asked).toEqual([{ do: "command", name: "connectors" }]);
+  expect(asked).toEqual([{ do: "command", name: "connectors", arg: "mcp:slack" }]); // Connectors, on its server's tile
   expect(calls).toEqual([]);
 });
 

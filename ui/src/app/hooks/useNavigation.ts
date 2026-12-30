@@ -14,14 +14,18 @@ export function useNavigation(composer: RefObject<ComposerHandle | null>) {
   // The address opens its own page (address.ts); the bare "/", the one you had open last.
   const [arrived] = useState(() => placeAt(location.pathname, location.search));
   const [settings, setSettings] = useState<SettingsSection | null>(arrived?.settings ?? null);
+  // The tile of that section a way in means (Jira's on Connectors, from Standup), which is open when
+  // Settings arrives; "" for none, and again once another section is chosen.
+  const [settingsAt, setSettingsAt] = useState("");
   // Which conversation (or page) the middle of the screen shows (remembered across reloads).
   const [view, setViewState] = useState<View>(() => arrived?.view ?? parseView(storeGet("camp-view")));
 
-  const openSettings = useCallback((s?: SettingsSection) => {
+  const openSettings = useCallback((s?: SettingsSection, at?: string) => {
     const saved = storeGet("camp-settings");
     setSettings(s ?? (isSettingsSection(saved) ? saved : "general"));
+    setSettingsAt(typeof at === "string" ? at : "");
   }, []);
-  const setSection = useCallback((s: SettingsSection) => { setSettings(s); storeSet("camp-settings", s); }, []);
+  const setSection = useCallback((s: SettingsSection) => { setSettings(s); setSettingsAt(""); storeSet("camp-settings", s); }, []);
   const closeSettings = useCallback(() => setSettings(null), []);
 
   // Orbit (orbit/Orbit.tsx): the crew at work as a solar system, over the whole page. Going anywhere on the page leaves it.
@@ -64,7 +68,7 @@ export function useNavigation(composer: RefObject<ComposerHandle | null>) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
-    settings, setSettings, openSettings, setSection, closeSettings, view, setView,
+    settings, settingsAt, setSettings, openSettings, setSection, closeSettings, view, setView,
     orbit, setOrbit, toggleOrbit, closeOrbit, trail, setTrail, trailPick, setTrailPick, toggleTrail, closeTrail,
     mapFull, setMapFull, openMap, mapOpen, toggleMap, standup, setStandup, toggleStandup, closeStandup,
   };

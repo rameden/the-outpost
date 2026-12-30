@@ -162,6 +162,16 @@ test("settings opens the section named, or the last one when it isn't one", () =
   expect(nav.openSettings).toHaveBeenLastCalledWith(undefined);
 });
 
+test("connectors opens Settings on Connectors, on the tile named when a way in means one", () => {
+  const { command, nav } = setup();
+  command("connectors");
+  expect(nav.openSettings).toHaveBeenLastCalledWith("connectors", "");
+  command("connectors", "jira");
+  expect(nav.openSettings).toHaveBeenLastCalledWith("connectors", "jira");
+  command("connectors", " mcp:slack ");
+  expect(nav.openSettings).toHaveBeenLastCalledWith("connectors", "mcp:slack");
+});
+
 test("slack opens the Slack view, over whatever Settings had open", () => {
   const { command, nav } = setup();
   command("slack");

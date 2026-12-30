@@ -7,6 +7,10 @@ export const SETTINGS_SECTIONS = [
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const isSettingsSection = (s: string | null): s is SettingsSection => (SETTINGS_SECTIONS as readonly string[]).includes(s ?? "");
+// A tile on Settings → Connectors, for a way in that means one of them and has it open on arrival (the
+// second word of openSettings, or of /connectors): an account by its id ("jira", "linear", "figma", "gcal",
+// "slack"), an MCP server by its name in camp/mcp.json, which may be an account's too.
+export const serverTile = (name: string) => `mcp:${name}`;
 
 export type NavItem = [SettingsSection, string, IconName];
 // The navigation, in groups. A label is a function where it names the outpost or a theme-pack noun.
