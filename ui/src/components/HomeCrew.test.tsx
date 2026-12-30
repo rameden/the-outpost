@@ -15,7 +15,7 @@ test("every crew member has a star: the ring asks them, the name opens their pag
   expect(onAsk).toHaveBeenCalledWith(expect.stringMatching(/scout/i));
   fireEvent.click(screen.getByRole("button", { name: "Piper" }));
   expect(onOpenAgent).toHaveBeenCalledWith("c_1");
-  fireEvent.click(screen.getByRole("button", { name: "Add a crew member" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add an adventurer" }));
   expect(onAdd).toHaveBeenCalledTimes(1);
 });
 

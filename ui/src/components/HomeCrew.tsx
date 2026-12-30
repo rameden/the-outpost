@@ -8,6 +8,7 @@ import { AvatarCostume } from "./Costume.tsx";
 import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { statusLine, type CrewStatus } from "../feed/reducer.ts";
+import { a, w } from "../utils/words.ts";
 import { cClass, handleOf, LEAD, takesQuests } from "../utils/format.ts";
 import type { CampState, Character } from "../types/camp.ts";
 
@@ -83,9 +84,9 @@ export function HomeCrew({ S, store, onAsk, onOpenAgent, onAdd }: CrewSkyProps) 
           return p && q && <line key={`${a}-${b}`} x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} />;
         })}
       </svg>
-      <ul className="crew-sky-stars" aria-label="The crew">{members.filter((c) => at.has(c.id)).map(star)}</ul>
-      {row.length > 0 && <ul className="crew-sky-row" aria-label="More of the crew">{members.filter((c) => row.includes(c.id)).map(star)}</ul>}
-      {onAdd && <Button variant="quiet" icon="plus" className="crew-sky-add" aria-label="Add a crew member" title="Add a crew member" onClick={onAdd} />}
+      <ul className="crew-sky-stars" aria-label={`The ${w("crew")}`}>{members.filter((c) => at.has(c.id)).map(star)}</ul>
+      {row.length > 0 && <ul className="crew-sky-row" aria-label={`More of the ${w("crew")}`}>{members.filter((c) => row.includes(c.id)).map(star)}</ul>}
+      {onAdd && <Button variant="quiet" icon="plus" className="crew-sky-add" aria-label={`Add ${a("member")}`} title={`Add ${a("member")}`} onClick={onAdd} />}
     </div>
   );
 }
