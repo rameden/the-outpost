@@ -38,10 +38,13 @@ export type LinkAccess = "read" | "write";
 // run only while the file still has that hash (hooks.service.ts).
 // repoHooks: what that file says and whether it's trusted, worked out for the page's state
 // (campstate.service.ts); never saved.
-export type Link = { name: string; path: string; access: LinkAccess; added: string; files?: number; verify?: string[]; setup?: string[]; hooks?: LinkHook[]; trustedHooks?: string; repoHooks?: RepoHooks | null; trustedClaudeHooks?: string; claudeHooks?: ClaudeHooks | null; lsp?: LinkLsp; lspFound?: LspFound; campMade?: boolean };
+export type Link = { name: string; path: string; access: LinkAccess; added: string; files?: number; verify?: string[]; setup?: string[]; hooks?: LinkHook[]; trustedHooks?: string; repoHooks?: RepoHooks | null; trustedClaudeHooks?: string; claudeHooks?: ClaudeHooks | null; lsp?: LinkLsp; lspFound?: LspFound; caughtUp?: LinkLastCaughtUp; campMade?: boolean };
 // lsp: whether edits here are checked by the folder's language servers (code/lsp.service.ts), and
 // whether those may run where there's no sandbox; without it the default holds (lspDecide).
 // lspFound: the servers found, and whether they're on here by default (state only).
+// caughtUp: the folder's last catch-up with its remote (jobs/nightcatchup.service.ts), absent when it has
+// had none as it's linked now (state only).
+export type LinkLastCaughtUp = { at: string; by: "night" | "you"; ok: boolean; branch: string; moved: number; left: boolean; said: string[] };
 export type LinkLsp = { on: boolean; withoutSandbox?: boolean };
 export type LspFound = { onByDefault: boolean; typescript: string | null; python: string | null; go: string | null; rust: string | null; sandbox: boolean };
 

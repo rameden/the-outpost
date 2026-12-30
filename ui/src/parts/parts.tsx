@@ -4985,6 +4985,8 @@ export interface ProviderTileItem {
   status: string;
   /** Connected or signed in: the pill turns good. */
   ok?: boolean;
+  /** App patch (parts-sync.ts). The pill's tone when ok's good or plain doesn't say it: live for one to look at, bad for one that failed. */
+  tone?: PillProps["tone"];
   /** This one runs the crew: a 2px text-coloured edge. */
   crew?: boolean;
   /** What opens under the group when the tile is pressed. */
@@ -5016,7 +5018,7 @@ export function ProviderTiles({ label, tiles, open, onOpen, note }: ProviderTile
           <button key={t.id} ref={el => { refs.current[t.id] = el; }} type="button" className={cx("pc-provtile", t.crew && "pc-provtile--crew", t.id === open && "pc-provtile--open")}
             aria-expanded={t.id === open} aria-controls={t.id === open ? uid + "-panel" : undefined} onClick={() => onOpen(t.id === open ? "" : t.id)}>
             <span className="pc-provtile__name">{t.name}</span>
-            <Pill tone={t.ok ? "done" : "plain"}>{t.status}</Pill>
+            <Pill tone={t.tone ?? (t.ok ? "done" : "plain")}>{t.status}</Pill>
           </button>
         ))}
       </div>
