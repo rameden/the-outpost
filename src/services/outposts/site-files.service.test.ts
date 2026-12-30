@@ -151,18 +151,17 @@ test("a film's policy lets it draw, in the outpost's own fonts, and nothing else
   // and no other; no other page of the outpost can be put in one.
   assert.match(SPLASH_CSP, /(?:^|; )frame-src 'self'(?:;|$)/);
   for (const other of [UI_CSP, SPLASH_CSP, PARTS_CSP]) assert.match(other, /frame-ancestors 'none'$/);
-  // Every film as it is in the repo runs under it but for one thing: the stylesheet it links from
-  // Google's font host, which this policy refuses. So in an outpost a film is set in the Outpost
-  // faces, which it names second in its stacks and loads from beside it: the fonts an outpost
-  // serves at /fonts/ (SITE_FONTS), by those names and no other address.
+  // Every film as it is in the repo runs under it whole: it links nothing, and is set in the
+  // Outpost faces, which it names first in its stacks and loads from beside it: the fonts an
+  // outpost serves at /fonts/ (SITE_FONTS), by those names and no other address.
   for (const name of SITE_FILMS) {
     const page = readFileSync(join(SITE_FILMS_DIR, name), "utf8");
     // (Said as what was found, not printed: a film is 40 to 70 KB. A url(#…) names a shape in the film's own drawing.)
     const asks = page.match(/<script\b[^>]*\ssrc=|<img\b|<iframe\b|<video\b|<audio\b|<object\b|<embed\b|<form\b|<base\b|@import|url\((?!#|"\.\.\/fonts\/)|\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|\beval\(|new Function\(/g) ?? [];
     assert.deepEqual(asks, [], `${name} asks for nothing but its fonts and evaluates nothing`);
-    assert.deepEqual([...page.matchAll(/<link\b[^>]*>/g)].map((m) => /href="(https:\/\/[^/"]+)/.exec(m[0])?.[1]), ["https://fonts.googleapis.com"], `${name} links Google's fonts and nothing else`);
+    assert.doesNotMatch(page, /<link\b/, `${name} links nothing: no stylesheet, and so no font, of another host's`);
     // The fonts: each in an @font-face of the film's own, each one the outpost serves, found from
-    // /films/<name> at /fonts/<file>, and no face left out of a stack that has Google's.
+    // /films/<name> at /fonts/<file>, and every stack begins with one of them.
     const faces = [...page.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]);
     const urls = [...page.matchAll(/url\("\.\.\/fonts\/([^")]*)"\)/g)].map((m) => m[1]);
     assert.ok(urls.length >= 3 && urls.length === faces.length && faces.every((face) => /src: url\("\.\.\/fonts\/[a-z-]+\.woff2"\) format\("woff2"\);/.test(face) && /font-display: swap;/.test(face)), `${name}: one font to a face, and no font anywhere else`);
@@ -171,11 +170,12 @@ test("a film's policy lets it draw, in the outpost's own fonts, and nothing else
       assert.equal(new URL(`../fonts/${file}`, `http://localhost:4747/films/${name}`).pathname, `/fonts/${file}`);
       assert.ok(siteFile(`/fonts/${file}`), file);
     }
-    for (const [google, own] of [['"Young Serif"', '"Outpost Display"'], ['"Figtree"', '"Outpost Sans"'], ['"JetBrains Mono"', '"Outpost Mono"']]) {
-      const stacks = page.match(new RegExp(`--(?:display|body|mono): ${google},[^;]*;`, "g")) ?? [];
-      for (const stack of stacks) assert.ok(stack.includes(`${google}, ${own},`), `${name}: ${own} comes second, after ${google}`);
-      assert.equal(stacks.length > 0, faces.some((face) => face.includes(`font-family: ${own};`)), `${name}: ${own} is declared where ${google} is used, and only there`);
+    const stacks = page.match(/--(?:display|body|mono): [^;]*;/g) ?? [];
+    assert.ok(stacks.length >= 2, `${name} has its stacks`);
+    for (const [kind, own] of [["display", '"Outpost Display"'], ["body", '"Outpost Sans"'], ["mono", '"Outpost Mono"']]) {
+      const mine = stacks.filter((stack) => stack.startsWith(`--${kind}: `));
+      for (const stack of mine) assert.ok(stack.startsWith(`--${kind}: ${own}, `), `${name}: ${own} comes first in --${kind}`);
+      assert.equal(mine.length > 0, faces.some((face) => face.includes(`font-family: ${own};`)), `${name}: ${own} is declared where --${kind} is set, and only there`);
     }
-    assert.match(page, /<!-- Phase 5 \(the swap\): [^>]*-->/, `${name} says what goes in phase 5`);
   }
 });

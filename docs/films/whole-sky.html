@@ -4,8 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Outpost Whole Sky</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<!-- Phase 5 (the swap): this link, and the Google names that come first in the font stacks, go once the public site has /fonts/. -->
 <!--
   THE WHOLE SKY: Outpost's master film. One continuous camera, 86 seconds, looping without a seam.
 
@@ -39,8 +37,8 @@
                        film is back where it began.
 -->
 <style>
-/* The Outpost faces, from beside the film (an outpost serves them at /fonts/). Each comes second in its stack below, so where
-   Google's fonts load the film is set in those as before, and where they are refused (a film framed in an outpost) in these.
+/* The Outpost faces, from beside the film (an outpost serves them at /fonts/). Each comes first in its stack below:
+   the film is set in these wherever it plays, and asks no other host for a font.
    Outpost Display is one bold cut, and is used as it is whatever weight is asked for. */
 @font-face { font-family: "Outpost Display"; font-weight: 100 900; font-style: normal; font-display: swap; src: url("../fonts/outpost-display-bold.woff2") format("woff2"); }
 @font-face { font-family: "Outpost Sans"; font-weight: 400; font-style: normal; font-display: swap; src: url("../fonts/outpost-sans-regular.woff2") format("woff2"); }
@@ -54,9 +52,9 @@
   --logo-ink: #14233F; --logo-dot: #B97A12;
   --dusk: #1b2135; --dusk-a: .64; --star-night: #f4ecdc;
   --shade: rgba(60, 40, 20, .13);
-  --display: "Young Serif", "Outpost Display", "Iowan Old Style", Palatino, Georgia, serif;
-  --body: "Figtree", "Outpost Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "JetBrains Mono", "Outpost Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --display: "Outpost Display", "Iowan Old Style", Palatino, Georgia, serif;
+  --body: "Outpost Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Outpost Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {

@@ -41,27 +41,40 @@ export const uiCsp = (styleNonce: string) =>
 export const uiNotBuilt = (hq = "Mission control") => `${hq}'s page hasn't been built yet. Open the link \`npm run ui\` prints (it serves the page as you edit it), or build it with \`npm run ui:build\`.`;
 export const UI_NOT_BUILT = uiNotBuilt();
 
-// The tour: Outpost's one-page introduction (docs/index.html), served at /splash. It's the same
-// static page that's in the repo, so it needs no token and reads nothing of the camp. Its own
-// policy allows its inline style and script, and two kinds of file from the outpost that serves it:
-// fonts and pictures ('self', which the rebuilt Tour in docs/next/ loads from /fonts/ and /shots/:
-// site-files.service.ts, the only things those two addresses answer with). A picture may also be
-// written into the page as data, as the old Tour's are; a font may not. Google's font hosts are
-// there for the old Tour and go when it does. And it may put a page of the same outpost in a frame
-// (frame-src 'self'): the rebuilt Tour plays a film that way, docs/films/<name>.html at /films/,
-// which is served under a policy of its own that loads nothing but those fonts (SITE_FILM_CSP, site-files.service.ts).
+// The Tour: Outpost's introduction (docs/index.html, written by scripts/site-build.ts from
+// docs/site/), served at /splash. It's the same static page that's in the repo, so it needs no token
+// and reads nothing of the camp. Its own policy allows its inline style and script, and three kinds
+// of file from the outpost that serves it and from nowhere else: fonts and pictures ('self', which
+// the page loads from /fonts/ and /shots/: site-files.service.ts, the only things those two
+// addresses answer with; the one picture written into the page as data is its icon, so img-src
+// takes data: and font-src doesn't), and a page of the same outpost in a frame (frame-src 'self'):
+// the Tour plays a film that way, docs/films/<name>.html at /films/, which is served under a policy
+// of its own that loads nothing but those fonts (SITE_FILM_CSP, site-files.service.ts).
 // Any other page of the outpost refuses to be framed (frame-ancestors 'none' on the app's page, this
-// one and the Parts Catalog), and a page anywhere else isn't 'self'. Nothing else: no script or
-// style from anywhere, no fetch (with no connect-src, default-src 'none' holds), no forms. So the
-// page can ask the outpost that serves it for a font, a picture or a film, and can ask nobody else
-// for anything.
+// one, the Films page and the Parts Catalog), and a page anywhere else isn't 'self'. Nothing else:
+// no script, style or font from anywhere else, no fetch (with no connect-src, default-src 'none'
+// holds), no forms. So the page can ask the outpost that serves it for a font, a picture or a film,
+// and can ask nobody else for anything.
 export const SPLASH_FILE = join(CODE_ROOT, "docs", "index.html");
 
 export const SPLASH_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
+// The page links the Films page by its file's name beside it in docs/ (films.html, films.html#one-ticket).
+// From an outpost that page is /films.
 export function splashPage(file = SPLASH_FILE): string | null {
-  return existsSync(file) ? readFileSync(file, "utf8") : null;
+  return existsSync(file) ? readFileSync(file, "utf8").replaceAll('href="films.html', 'href="/films') : null;
+}
+
+// The Films page (docs/films.html, built with the Tour): every film as a still with Play, each
+// played in a frame from /films/ as the Tour plays its two. It's served at /films, under the Tour's
+// own policy, since it asks for the same three things and nothing more: the fonts, its stills from
+// /shots/ and a film to frame. Its links to the Tour name the file beside it, which from an outpost
+// is /splash.
+export const FILMS_FILE = join(CODE_ROOT, "docs", "films.html");
+
+export function filmsPage(file = FILMS_FILE): string | null {
+  return existsSync(file) ? readFileSync(file, "utf8").replaceAll('href="index.html"', 'href="/splash"') : null;
 }
 
 // The Parts Catalog's site (docs/parts.html, written by scripts/parts-site.ts): the design system,
@@ -103,7 +116,7 @@ export function uiPage(dist = UI_DIST, styleNonce = "", outpost?: string): strin
 
 // The page's own addresses (ui/src/utils/address.ts): each page and conversation has one, and all of
 // them are this same page, which reads the address to know what to show. Only these first parts:
-// /api, /assets, /events, /splash, /parts, /fonts, /shots and anything else keep their own answers.
+// /api, /assets, /events, /splash, /films, /parts, /fonts, /shots and anything else keep their own answers.
 export const APP_PATHS = ["home", "all", "new", "c", "p", "projects", "tickets", "slack", "rate", "activity", "memory", "settings", "browser", "standup"];
 export function isAppPath(pathname: string): boolean {
   return APP_PATHS.includes(pathname.split("/")[1] ?? "") && !pathname.includes("..");

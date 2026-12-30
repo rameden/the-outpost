@@ -50,7 +50,6 @@
     "extension:pack": "tsx scripts/extension-build.ts --zip",
     "recorder:build": "tsx scripts/recorder-build.ts",
     "recorder:pack": "tsx scripts/recorder-build.ts --zip",
-    "tour:films": "tsx scripts/tour-films.ts",
     "parts:site": "tsx scripts/parts-site.ts",
     "site:build": "tsx scripts/site-build.ts",
     "site:shots": "node --import tsx scripts/site-shots.ts",
