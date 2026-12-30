@@ -13,12 +13,18 @@
 // them, POST /api/slack/link and /unlink change them, and GET /api/slack/new asks Slack what has
 // been said in one since it was last read to the crew.
 //
+// POST /api/slack/post posts a reply to a linked thread as you, and POST /api/slack/draft saves
+// the same text as a draft in Slack (slackpost.service.ts): only from the page's dialog, which
+// shows the exact text first. Each is done once for one attempt (its x-idempotency-key).
+//
 // POST /api/slack is not one of these: that's the gateway's settings (connectors.routes.ts).
 
 import type http from "node:http";
 import { channelMessages, findChannels, myChannels, search, slackStatus, thread, type NotNow } from "../services/integrations/slackmcp.service.js";
 import { heldFrom, threadText } from "../services/integrations/slackattach.service.js";
 import { attached, fresh, link, linkedIn, unlink } from "../services/integrations/slackthreads.service.js";
+import { postReply, posting, saveDraft } from "../services/integrations/slackpost.service.js";
+import { keyOf } from "../utils/once.js";
 import { saveUpload } from "../services/run/attachments.service.js";
 import { turnOf } from "../stores/threads.store.js";
 import { isSlackChannel, isSlackTs } from "../shared/slacklinks.js";
@@ -51,11 +57,15 @@ const tsOf = (ts: string | undefined) => {
 const fails = { fails: fixableOr(502) };
 
 export const slackmcpRoutes: Route[] = [
-  // { state: "none" | "signin" | "error" | "connected", server?, say?, held? }. It asks Slack nothing.
-  // held (with ?project=): why nothing of Slack's goes into a message filed under that project.
+  // { state: "none" | "signin" | "error" | "connected", server?, say?, held?, post, draft }. It asks
+  // Slack nothing. held (with ?project=): why nothing of Slack's goes into a message filed under
+  // that project. post, draft: { ok: true }, or { ok: false, why, lacks? } when a reply can't be
+  // posted (or saved as a draft) from here as things stand: the entry has no allowWrite, Slack's
+  // server doesn't offer the tool to your sign-in, the tool waits to be accepted on its card, or
+  // (with ?conversation=) the conversation's project posts nothing to Slack.
   get("/api/slack/status", async ({ res, url }) => {
     const held = heldFrom(word(url, "project"));
-    return send(res, 200, { ...(await slackStatus()), ...(held ? { held } : {}) });
+    return send(res, 200, { ...(await slackStatus()), ...(held ? { held } : {}), ...(await posting(word(url, "conversation"))) });
   }, fails),
 
   // The channels you're in (?prefix= for those whose name starts with it), or with ?q=, channels
@@ -105,6 +115,21 @@ export const slackmcpRoutes: Route[] = [
   // Take a link off ({ conversation, channel, ts }) → { threads }. It works whatever the project.
   post("/api/slack/unlink", { conversation: text, channel: text, ts: text }, ({ res, body }) =>
     send(res, 200, unlink(body.conversation, { channel: body.channel, ts: body.ts })), fails),
+
+  // Post a reply to a thread linked to a conversation, as you ({ conversation, channel, ts, text })
+  // → { posted: true, ts?, permalink?, unread?, again?, threads }. unread: replies somebody else
+  // wrote before yours that the crew hasn't been read (the chip still counts them). Refused: a
+  // project that posts nothing to Slack (403), a direct message, no text (400), a thread that
+  // isn't linked (404), one that may have gone through already (409), and whatever Slack refused,
+  // in its words (400). A wait Slack asked for is a 429. Not ended when the page goes: a post
+  // under way is finished and put on record either way.
+  post("/api/slack/post", { conversation: text, channel: text, ts: text, text }, async ({ req, res, body }) =>
+    answer(res, await postReply(body.conversation, { channel: body.channel, ts: body.ts }, body.text, { key: keyOf(req.headers["x-idempotency-key"]) })), fails),
+
+  // The same text saved as a draft in Slack, not posted → { drafted: true, link?, again? }. Slack
+  // keeps one draft for each channel: a second is refused, saying so.
+  post("/api/slack/draft", { conversation: text, channel: text, ts: text, text }, async ({ req, res, body }) =>
+    answer(res, await saveDraft(body.conversation, { channel: body.channel, ts: body.ts }, body.text, { key: keyOf(req.headers["x-idempotency-key"]) })), fails),
 
   // What has been said in a linked thread since it was last read to the crew (?conversation=
   // &channel=&ts=): { new, more?, at }, or { replies, at } for one linked only. One call to Slack,

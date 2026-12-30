@@ -1,7 +1,8 @@
 // The Slack threads linked to a conversation, in its heading: a chip for each ("#channel · its
 // first line"), or one chip with a list when there are more than three. A chip's menu opens the
 // thread (read afresh, in the Slack panel's own view), opens it in Slack when its address is
-// known, brings its new replies into your next message, asks Slack for them now, and unlinks it.
+// known, brings its new replies into your next message, posts a reply to it as you (the dialog is
+// SlackPost.tsx, opened by whoever draws these), asks Slack for new replies now, and unlinks it.
 //
 // Slack is asked what's new when the conversation is opened, for at most five threads and one at
 // a time, and when you ask from a menu: never on a timer, since Slack counts every call. The
@@ -33,9 +34,11 @@ type Props = {
   conversation: Pick<Conversation, "id" | "slack">;
   onBring: (ref: SlackRef) => void;   // its new replies (or all of it), into the message being written
   onConnect?: () => void;             // to the Connectors panel, when Slack wants connecting
+  onPost?: (l: SlackLinked) => void;  // a reply to this thread, as you: the Post to Slack dialog (SlackPost.tsx)
+  looks?: number;                     // moved on when a reply was posted: the links are read afresh
 };
 
-export function SlackLinks({ conversation, onBring, onConnect = () => {} }: Props) {
+export function SlackLinks({ conversation, onBring, onConnect = () => {}, onPost, looks = 0 }: Props) {
   const id = conversation.id;
   // What the outpost says is linked (with addresses it could write, and the thread a conversation
   // from Slack began in); until it has, what came with the conversation.
@@ -71,7 +74,7 @@ export function SlackLinks({ conversation, onBring, onConnect = () => {} }: Prop
       }
     }).catch(() => { /* what came with the conversation stays */ });
     return () => { mine = false; };
-  }, [id, linkedAs]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, linkedAs, looks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unlink = (l: SlackLinked) => void unlinkSlack(id, l).then((got) => { if (live.current) setListed((had) => ({ ...had, threads: got.threads })); }).catch((e) => complain(errorText(e)));
   const bring = (l: SlackLinked) => onBring({ channel: l.channel, ts: l.ts, ...(l.name ? { name: l.name } : {}), ...(l.permalink ? { permalink: l.permalink } : {}), ...(l.readTo ? { since: l.readTo } : {}) });
@@ -89,6 +92,7 @@ export function SlackLinks({ conversation, onBring, onConnect = () => {} }: Prop
         {l.permalink && <MenuItem icon="globe" onClick={done(() => window.open(l.permalink, "_blank", "noopener,noreferrer"))}>Open in Slack</MenuItem>}
         {!held && <MenuItem icon="plus" title={l.readTo ? "Only what has been said since the thread was last sent, attached to your next message" : "The whole thread, attached to your next message: nothing of it has been sent yet"}
           onClick={done(() => bring(l))}>{l.readTo ? "Bring in new replies" : "Bring in the thread"}</MenuItem>}
+        {onPost && <MenuItem icon="reply" title="Write a reply and post it to this thread, as you. You see the exact text first." onClick={done(() => onPost(l))}>Post to Slack…</MenuItem>}
         {!held && l.readTo && <MenuItem icon="refresh" disabled={n?.asking} title="Ask Slack now what has been said since" onClick={done(() => void ask(l, true))}>{n?.asking ? "Asking Slack…" : "Check for new replies"}</MenuItem>}
         <MenuSeparator />
         <MenuItem icon="x" danger title="Take this thread off the conversation. Nothing in Slack changes." onClick={done(() => unlink(l))}>Unlink</MenuItem>

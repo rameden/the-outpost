@@ -1,9 +1,12 @@
 // A conversation's linked Slack threads, through the outpost (src/routes/slackmcp.routes.ts): the
-// list, unlinking one, and asking Slack what has been said in one since it was last read to the
-// crew. Only the heading's chips ask (components/SlackLinks.tsx), so this is fetched with them.
+// list, unlinking one, asking Slack what has been said in one since it was last read to the crew,
+// and a reply posted to one as you, or saved as a draft in Slack. Only the heading's chips
+// (components/SlackLinks.tsx) and the Post to Slack dialog (components/SlackPost.tsx) ask, so this
+// is fetched with them.
 
 import { ApiError, api, errorText } from "./api.service.ts";
-import type { SlackLinked } from "../types/camp.ts";
+import { sendOnce } from "./sendonce.service.ts";
+import type { SlackDrafted, SlackLinked, SlackPosted, SlackPosting } from "../types/camp.ts";
 
 // held: why nothing of Slack's is looked at or brought in under the conversation's project.
 export type Linked = { threads: SlackLinked[]; held?: string };
@@ -27,3 +30,14 @@ export async function slackNews(conversation: string, l: Pick<SlackLinked, "chan
     return { trouble: errorText(e), ...(e instanceof ApiError && e.status === 429 ? { waited: true } : {}) };
   }
 }
+
+// Whether a reply can be posted, or saved as a draft, from this conversation as things stand, and
+// why not when it can't. It asks Slack nothing.
+export const slackPosting = (conversation: string) => api<SlackPosting>(`/api/slack/status?conversation=${encodeURIComponent(conversation)}`);
+
+// A reply to a linked thread, as you; or the same text saved as a draft in Slack, not posted. Each
+// press is one attempt (sendonce.service.ts), so a double click posts one message. They throw what
+// the outpost or Slack refused with, in words to show beside the text.
+type Reply = { conversation: string; channel: string; ts: string; text: string };
+export const postToSlack = (r: Reply) => sendOnce<SlackPosted>("/api/slack/post", r, { timeoutMs: SLACK_MS });
+export const draftToSlack = (r: Reply) => sendOnce<SlackDrafted>("/api/slack/draft", r, { timeoutMs: SLACK_MS });

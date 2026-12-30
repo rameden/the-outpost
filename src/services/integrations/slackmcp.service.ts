@@ -35,7 +35,7 @@
 // writes a message's address from it, and without one there is none to give.
 
 import { isSlackChannel, parseSlackLink } from "../../shared/slacklinks.js";
-import { ComeBackLater, connectorTrouble, readFrom, slackServer, statusOf, type ReadAnswer } from "./mcp.service.js";
+import { ComeBackLater, connectorTrouble, readFrom, slackServer, statusOf, writeFrom, type ReadAnswer, type WriteAnswer } from "./mcp.service.js";
 import { needsSignIn } from "./mcpauth.service.js";
 
 export type SlackChannel = { id: string; name: string; kind: "public" | "private" | "dm" | "group"; archived: boolean; topic?: string; purpose?: string };
@@ -328,6 +328,20 @@ async function ask<R extends object>(tool: string, args: Record<string, unknown>
   const { body, next } = paged(unwrap(answer));
   const rows = parse(body);
   return { ...(rows ?? { raw: body }), ...(next ? { next } : {}) } as Read<R>;
+}
+// One change made as you (slackpost.service.ts), through the same door: not made while Slack has
+// said to wait, and a wait it asks for now holds the reads off too. What Slack answered comes back
+// as it came; what it refused is thrown in its words.
+export async function change(tool: string, args: Record<string, unknown>, o: Opts & { key?: string } = {}): Promise<WriteAnswer | NotNow> {
+  const server = slackServer();
+  if (!server) return NOT_CONNECTED;
+  if (quietUntil > Date.now()) return later(quietUntil - Date.now());
+  try { return await writeFrom(server, tool, filled(args), o); }
+  catch (e) {
+    if (e instanceof ComeBackLater) return quiet(e.waitMs);
+    if (needsSignIn(e)) { kept.clear(); return SIGN_IN; }
+    throw e;
+  }
 }
 // The same, answered from memory when it was asked in the last five minutes. Only rows are kept.
 // (Not once the server is gone from the file, another has its place, or it wants signing in to.)
