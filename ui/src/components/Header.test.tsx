@@ -420,3 +420,12 @@ test("everything paused: the bar says so, and the chip resumes", async () => {
   expect(posts).toEqual([{ path: "/api/pause", body: { on: false } }]);
   expect(refresh).toHaveBeenCalled();
 });
+
+test("Usage gives the day its plan figures were read when that wasn't today", () => {
+  const today = new Date(); today.setHours(9, 5, 0, 0);
+  const { container, rerender } = render(<Usage S={{ ...onSubscription(), limitsMeasured: today.getTime() } as CampState} refresh={() => {}} />);
+  const said = () => container.querySelector(".limit-as-of .meta")!.textContent;
+  expect(said()).toMatch(/as of 9:05 AM\.$/);
+  rerender(<Usage S={{ ...onSubscription(), limitsMeasured: new Date(2026, 10, 12, 21, 24).getTime() } as CampState} refresh={() => {}} />);
+  expect(said()).toContain("as of 11/12/2026, 9:24 PM.");
+});

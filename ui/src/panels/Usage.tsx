@@ -8,7 +8,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { SAME_TWICE, sendOnce } from "../services/sendonce.service.ts";
 import { Clamp } from "../components/bits.tsx";
 import { Banner, BillOfMaterials, Button, EmptyState, Gauge, Plate, PlateBody, Stamp } from "../parts/parts.tsx";
-import { autoName, cash, cClass, kTok, money, plural, resetIn, shortModel, spaced, timeOfDay, took, when, moneySaid } from "../utils/format.ts";
+import { autoName, cash, cClass, date, dateTime, kTok, money, plural, resetIn, shortModel, spaced, timeOfDay, took, when, moneySaid } from "../utils/format.ts";
 import { MarkdownLine } from "../components/Markdown.tsx";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
@@ -42,7 +42,7 @@ function Limits({ S, refresh }: { S: CampState; refresh: () => void }) {
         })}
         <Credit S={S} />
         <div className="limit-as-of">
-          <span className="meta">{S.limitsMeasured ? `Your plan's own figures, as of ${timeOfDay(S.limitsMeasured)}.` : "These are from what the last run reported; they haven't been read from your plan yet."}</span>
+          <span className="meta">{S.limitsMeasured ? `Your plan's own figures, as of ${date(S.limitsMeasured) === date(Date.now()) ? timeOfDay(S.limitsMeasured) : dateTime(S.limitsMeasured)}.` : "These are from what the last run reported; they haven't been read from your plan yet."}</span>
           <Button small variant="quiet" icon="refresh" disabled={reading} title="Read your plan's usage now. It sends no message, so it uses none of your plan." onClick={read}>{reading ? "Reading…" : "Refresh"}</Button>
         </div>
         {error && <Banner tone="bad" title="Couldn't read your plan's usage.">{error}</Banner>}

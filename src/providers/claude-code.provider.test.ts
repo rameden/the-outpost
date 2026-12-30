@@ -99,6 +99,15 @@ test("a run started from inside a Claude Code session doesn't carry that session
   assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
 });
 
+test("reading the plan's usage may reach the server, with telemetry still off", async () => {
+  const { usageEnv } = await import("./claude-code.provider.ts");
+  const env = usageEnv({});
+  assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, undefined, "with it Claude Code never asks for the figures");
+  for (const off of ["DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING", "DISABLE_FEEDBACK_COMMAND", "DISABLE_AUTOUPDATER"]) assert.equal(env[off], "1");
+  assert.equal(env.ANTHROPIC_API_KEY, undefined);
+  assert.equal(usageEnv({ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }).CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1", "turned off by you, it stays off");
+});
+
 // The answer of a session's PreToolUse hook to a call: its refusal, or the input it changed, or null when it lets it by.
 async function hookSays(options: any, tool_name: string, tool_input: unknown = {}): Promise<{ refused?: string; input?: unknown } | null> {
   const out: any = await options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: "PreToolUse", tool_name, tool_input }, "tu", { signal: new AbortController().signal });

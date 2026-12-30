@@ -80,6 +80,11 @@ const LABELS: Record<string, string> = {
 // "model:Fable" is a weekly limit of its own for one model.
 export const limitLabel = (type: string) => LABELS[type] ?? (type.startsWith("model:") ? `weekly ${type.slice(6)} limit` : type.replace(/_/g, " "));
 
+// A run on Fable that meets its weekly limit is told "seven_day_overage_included", while the plan's
+// own figures call that window "Fable". It's kept under the one name, so it holds Fable's work alone
+// and the figures lift it once there's room.
+const keptAs = (type: string) => type === "seven_day_overage_included" ? "model:Fable" : type;
+
 // Which model a limit is for, or null when it's the whole plan's. A type this code doesn't know is
 // taken for the whole plan's: work that waits when it needn't is better than work sent to be refused.
 const oneModels = (type: string): string | null =>
@@ -106,7 +111,7 @@ function holds(type: string, model?: string): boolean {
 const ms = (t: unknown) => typeof t === "number" ? (t < 1e12 ? t * 1000 : t) : undefined;
 export function noteRateLimit(info: { status?: string; resetsAt?: number; rateLimitType?: string; utilization?: number; isUsingOverage?: boolean; overageStatus?: string; overageDisabledReason?: string }) {
   if (!info || (info.status !== "allowed" && info.status !== "allowed_warning" && info.status !== "rejected")) return;
-  const type = info.rateLimitType ?? "five_hour";
+  const type = keptAs(info.rateLimitType ?? "five_hour");
   const resetsAt = ms(info.resetsAt);
   noteCreditEvent(info, resetsAt);
   const utilization = typeof info.utilization === "number" ? (info.utilization > 1 ? info.utilization / 100 : info.utilization) : undefined;
@@ -188,6 +193,7 @@ export function noteUsage(windows: UsageWindow[], now = Date.now()) {
     const limits = { ...s.limits };
     for (const w of windows) {
       const before = limits[w.type];
+      if (before?.status === "rejected" && before.seen > now) continue; // refused since these were read
       const u = Math.max(0, Math.min(1, w.utilization));
       const status: PlanLimit["status"] = before?.status === "rejected" && u >= 1 ? "rejected" : u >= 0.8 ? "allowed_warning" : "allowed";
       limits[w.type] = { type: w.type, status, utilization: u, resetsAt: w.resetsAt ?? before?.resetsAt, seen: now, measured: now };
