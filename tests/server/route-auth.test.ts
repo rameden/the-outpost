@@ -71,8 +71,22 @@ test("the public routes answer without a key, each for itself", async () => {
     assert.ok([200, 503].includes(got.status), `${path}: ${got.status}`);
   }
   assert.equal((await s.get("/assets/nothing-like-this.js", null)).status, 404);
-  const tour = await s.get("/splash", null);
-  assert.ok([200, 404].includes(tour.status), `/splash: ${tour.status}`);
+  // The Tour and the Films page: the repo's built pages, each under the one policy that lets a page
+  // ask this outpost for a font, a picture and a film to frame, and ask nobody else for anything.
+  // The Tour is dressed (the outpost's name, its pack) and links the Films page at /films; the
+  // Films page links the Tour at /splash.
+  const PAGE_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  const tour = await fetch(`${s.at}/splash`), tourPage = await tour.text();
+  assert.deepEqual([tour.status, tour.headers.get("content-type"), tour.headers.get("content-security-policy")], [200, "text/html; charset=utf-8", PAGE_POLICY]);
+  assert.match(tourPage, /<title>Outpost: [^<]+<\/title>[^]*<meta name="outpost" content="[^"]+">[^]*<script type="application\/json" id="outpost-pack">\{"id":"/);
+  assert.match(tourPage, /href="\/films#one-ticket"[^]*href="\/films"/);
+  assert.doesNotMatch(tourPage, /href="films\.html|<link\b[^>]*rel="stylesheet"/);
+  const filmsPage = await fetch(`${s.at}/films`), filmsHtml = await filmsPage.text();
+  assert.deepEqual([filmsPage.status, filmsPage.headers.get("content-type"), filmsPage.headers.get("content-security-policy")], [200, "text/html; charset=utf-8", PAGE_POLICY]);
+  assert.match(filmsHtml, /<title>Outpost: the films<\/title>/);
+  assert.match(filmsHtml, /href="\/splash"/);
+  assert.doesNotMatch(filmsHtml, /href="index\.html"|id="outpost-pack"/);
+  for (const name of filmsHtml.match(/href="films\/[a-z-]+\.html"/g)!) assert.equal((await fetch(`${s.at}/${name.slice(6, -1)}`)).status, 200, `${name}, which the Films page plays`);
   // The Tour's fonts and screenshots: by name, with their type, and nothing else under either address.
   // Neither is a page, so neither carries a policy.
   for (const [path, type] of [["/shots/plan-light.webp", "image/webp"], ["/shots/plan-dark.webp", "image/webp"], ["/fonts/outpost-sans-regular.woff2", "font/woff2"], ["/fonts/outpost-display-bold.woff2", "font/woff2"]]) {
@@ -96,8 +110,7 @@ test("the public routes answer without a key, each for itself", async () => {
     assert.deepEqual(got.json, { error: "Not found" }, path);
   }
   assert.deepEqual((await s.get("/films/../index.html", null)).json, GATE);
-  // And the Tour is the page allowed to frame one: its policy says the outpost's own address, and no other.
-  if (tour.status === 200) assert.match((await fetch(`${s.at}/splash`)).headers.get("content-security-policy") ?? "", /; frame-src 'self';/);
+  // (The Tour and the Films page are the pages allowed to frame one: their policy, above, says the outpost's own address and no other.)
   for (const path of ["/shots/..%2F..%2Fcamp%2Fsettings.json", "/fonts/..%2F..%2F..%2F..%2Foutpost.json", "/shots/deeper%2Fplan-light.webp", "/fonts/OFL.txt", "/fonts/outpost-sans-bold.woff2", "/shots/no-such-shot.webp", "/shots/", "/shots/plan-light.webp/x"]) {
     const got = await s.get(path, null);
     assert.equal(got.status, 404, path);

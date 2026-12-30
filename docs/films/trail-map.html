@@ -4,16 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Outpost Trail Map</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<!-- Phase 5 (the swap): this link, and the Google names that come first in the font stacks, go once the public site has /fonts/. -->
 <style>
 /* Layout: one 16:9 stage that plays the trail map as a loop. One plan is drawn as waypoint cards with a
    line from each step to the steps that wait for it. Then the whole day goes on one map: each plan a ring
    round the Commander, the first asked innermost. The same steps are then drawn as a tree, one bough
    to a plan, and a new plan joins it. A plain transport bar sits under the stage.
    Colours, type, the logo and the dashed route are Outpost's own. */
-/* The Outpost faces, from beside the film (an outpost serves them at /fonts/). Each comes second in its stack below, so where
-   Google's fonts load the film is set in those as before, and where they are refused (a film framed in an outpost) in these.
+/* The Outpost faces, from beside the film (an outpost serves them at /fonts/). Each comes first in its stack below:
+   the film is set in these wherever it plays, and asks no other host for a font.
    Outpost Display is one bold cut, and is used as it is whatever weight is asked for. */
 @font-face { font-family: "Outpost Display"; font-weight: 100 900; font-style: normal; font-display: swap; src: url("../fonts/outpost-display-bold.woff2") format("woff2"); }
 @font-face { font-family: "Outpost Sans"; font-weight: 400; font-style: normal; font-display: swap; src: url("../fonts/outpost-sans-regular.woff2") format("woff2"); }
@@ -28,9 +26,9 @@
   --ink: #2a231c; --night: #201a14; --night-text: #efe7da; --night-muted: #a3968a; --night-line: #3a322a; --night-good: #93c47d;
   --shade: rgba(60, 40, 20, .13);
   --logo-ink: #14233F; --logo-dot: #B97A12; --logo-stroke: 4; --on-light: 1; --on-dark: 0;
-  --display: "Young Serif", "Outpost Display", "Iowan Old Style", Palatino, Georgia, serif;
-  --body: "Figtree", "Outpost Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "JetBrains Mono", "Outpost Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --display: "Outpost Display", "Iowan Old Style", Palatino, Georgia, serif;
+  --body: "Outpost Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Outpost Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {

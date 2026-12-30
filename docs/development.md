@@ -17,7 +17,8 @@ npm run typecheck   # source, tests, evals, scripts, the page, and the extension
 npm run eval        # standard tasks against the real API (spends tokens; see Evals below)
 npm run release-notes     # write the release notes the star chart shows, from merged pull requests
 npm run badges:count      # crew badges, counted from this outpost's quest log and printed; keeps nothing (-- <folder> for another outpost)
-npm run tour:films  # rebuild the Tour's films after the app changes
+npm run site:build  # write the Tour, the Promo page and the Films page (docs/index.html, landing.html, films.html) from docs/site/; -- --check only says whether they're in step
+npm run site:shots  # retake the screenshots those pages show, from a throwaway outpost (after npm run ui:build)
 npm run parts:site -- <folder>   # write the Parts Catalog's site (docs/parts.html) from the design system's saved project folder
 npm run extension:build   # Barnstorm, the plane game, as a Chrome extension (extension:pack zips it)
 npm run recorder:pack     # Outpost Recorder, the bug-report extension for a teammate's Chrome, zipped to send (recorder:build to load it unpacked)

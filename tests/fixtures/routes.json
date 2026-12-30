@@ -349,6 +349,7 @@
   {"method":"GET","path":"/browser","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/c","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/events","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
+  {"method":"GET","path":"/films","match":"exact","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/films/","match":"prefix","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/fonts/","match":"prefix","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/home","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},

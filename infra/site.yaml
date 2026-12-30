@@ -1,9 +1,11 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  The public site at the apex of a Route 53 domain, with www sending you to it: the landing page
-  (docs/landing.html) at /, and the Tour (docs/index.html) at /about. A private S3 bucket holds the page; CloudFront serves it over HTTPS with a free ACM
-  certificate; Route 53 points the domain at CloudFront. Deploy it in us-east-1 (CloudFront only
-  takes certificates from there): scripts/site.sh setup does this for you.
+  The public site at the apex of a Route 53 domain, with www sending you to it: the Promo page
+  (docs/landing.html) at /, the Tour (docs/index.html) at /about, the Films page at /films and the
+  Parts Catalog at /parts, with their fonts, screenshots and films beside them. A private S3 bucket
+  holds the files; CloudFront serves them over HTTPS with a free ACM certificate; Route 53 points
+  the domain at CloudFront. Deploy it in us-east-1 (CloudFront only takes certificates from
+  there): scripts/site.sh setup does this for you.
 
 Parameters:
   DomainName:
@@ -15,7 +17,7 @@ Parameters:
     Description: The Route 53 hosted zone for DomainName (scripts/site.sh looks it up).
 
 Resources:
-  # The page's files. Private: only this CloudFront distribution can read them.
+  # The site's files. Private: only this CloudFront distribution can read them.
   SiteBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -84,20 +86,26 @@ Resources:
         SigningProtocol: sigv4
 
   # www.<domain>/anything → https://<domain>/anything, at the edge. And a page's address without
-  # .html is the page: /about is about.html. (The name stays: renaming it would replace it.)
+  # .html is the page: /about is about.html, /films is films.html (the films themselves are
+  # /films/<name>.html, which have their dot and are left alone). An address that ends in a slash
+  # is sent to the one without: the pages link their fonts, pictures and films by relative
+  # addresses, and from /about/ those would land under /about/. (The name stays: renaming it would
+  # replace it.)
   WwwRedirect:
     Type: AWS::CloudFront::Function
     Properties:
       Name: !Sub "${AWS::StackName}-www-redirect"
       AutoPublish: true
       FunctionConfig:
-        Comment: Send www to the bare domain; /about is about.html
+        Comment: Send www to the bare domain; /about is about.html; no trailing slash
         Runtime: cloudfront-js-2.0
       FunctionCode: !Sub |
         function handler(event) {
           var req = event.request;
           var host = req.headers.host ? req.headers.host.value : '';
-          if (host.indexOf('www.') === 0) {
+          var uri = req.uri;
+          var bare = uri.length > 1 ? uri.replace(/\/+$/, '') || '/' : uri;
+          if (host.indexOf('www.') === 0 || bare !== uri) {
             var qs = Object.keys(req.querystring).map(function (k) {
               var v = req.querystring[k];
               return v.value ? k + '=' + v.value : k;
@@ -105,21 +113,60 @@ Resources:
             return {
               statusCode: 301,
               statusDescription: 'Moved Permanently',
-              headers: { location: { value: 'https://${DomainName}' + req.uri + (qs ? '?' + qs : '') } }
+              headers: { location: { value: 'https://${DomainName}' + bare + (qs ? '?' + qs : '') } }
             };
           }
-          var uri = req.uri;
           if (uri.length > 1 && uri.split('/').pop().indexOf('.') < 0) {
-            req.uri = uri.replace(/\/+$/, '') + '.html';
+            req.uri = uri + '.html';
           }
           return req;
         }
+
+  # What a font is answered with. Every answer of the site has the managed security headers
+  # (HSTS, nosniff, …); a font has those and one more: any origin may read it. The Tour and the
+  # Films page play a film in a sandboxed frame, which has no origin of its own, and a browser
+  # hands such a page a font only when the answer says any origin may have it
+  # (access-control-allow-origin: *). An outpost answers its own /fonts/ the same way
+  # (SITE_FONT_ORIGIN, src/services/outposts/site-files.service.ts). The fonts are the repo's own
+  # files, the same for everyone, so saying so gives nothing away.
+  FontHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub "${AWS::StackName}-fonts"
+        Comment: The security headers, and any origin may read a font
+        CorsConfig:
+          AccessControlAllowCredentials: false
+          AccessControlAllowHeaders:
+            Items: ["*"]
+          AccessControlAllowMethods:
+            Items: [GET, HEAD]
+          AccessControlAllowOrigins:
+            Items: ["*"]
+          OriginOverride: true
+        # The same five the managed policy sets for everything else.
+        SecurityHeadersConfig:
+          ContentTypeOptions:
+            Override: true
+          FrameOptions:
+            FrameOption: SAMEORIGIN
+            Override: false
+          ReferrerPolicy:
+            ReferrerPolicy: strict-origin-when-cross-origin
+            Override: false
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            Override: false
+          XSSProtection:
+            Protection: true
+            ModeBlock: true
+            Override: false
 
   Distribution:
     Type: AWS::CloudFront::Distribution
     Properties:
       DistributionConfig:
-        Comment: !Sub "Landing page and Tour for ${DomainName}"
+        Comment: !Sub "Promo page, Tour, Films page and Parts Catalog for ${DomainName}"
         Enabled: true
         Aliases:
           - !Ref DomainName
@@ -149,6 +196,19 @@ Resources:
           FunctionAssociations:
             - EventType: viewer-request
               FunctionARN: !GetAtt WwwRedirect.FunctionMetadata.FunctionARN
+        # The fonts (/fonts/<name>.woff2): as everything else, and readable from any origin.
+        CacheBehaviors:
+          - PathPattern: "/fonts/*"
+            TargetOriginId: site
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6            # Managed-CachingOptimized
+            ResponseHeadersPolicyId: !Ref FontHeaders
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !GetAtt WwwRedirect.FunctionMetadata.FunctionARN
         # A path that isn't there: S3 answers 403 (CloudFront can't list the bucket). Show the page, as a 404.
         CustomErrorResponses:
           - ErrorCode: 403
@@ -205,7 +265,7 @@ Resources:
 
 Outputs:
   BucketName:
-    Description: Where scripts/site.sh deploy puts the page
+    Description: Where scripts/site.sh deploy puts the pages
     Value: !Ref SiteBucket
   DistributionId:
     Description: The CloudFront distribution (deploys clear its cache)

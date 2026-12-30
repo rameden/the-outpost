@@ -1,13 +1,13 @@
 // Serving mission control's built page: the camp's key is never written into it, only real built
-// files of known types are served, and the page's policy allows no inline code. And the tour.
+// files of known types are served, and the page's policy allows no inline code. And the Tour, the
+// Films page and the Parts Catalog, as an outpost serves them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withOutpost } from "../../config/outpost.ts";
-import { uiPage, uiAsset, isAppPath, uiCsp, UI_CSP, splashPage, SPLASH_CSP, SPLASH_FILE, partsPage, PARTS_CSP, PARTS_FILE, ASSET_CACHE } from "./ui-files.service.ts";
-import { withFilms } from "../../../scripts/tour-films.ts";
+import { uiPage, uiAsset, isAppPath, uiCsp, UI_CSP, splashPage, SPLASH_CSP, SPLASH_FILE, filmsPage, FILMS_FILE, partsPage, PARTS_CSP, PARTS_FILE, ASSET_CACHE } from "./ui-files.service.ts";
 
 const dist = mkdtempSync(join(tmpdir(), "outpost-ui-"));
 mkdirSync(join(dist, "assets"));
@@ -93,67 +93,65 @@ test("the terminal's style rules get a per-launch nonce, and nothing else is loo
   assert.match(uiPage(dist, "abcDEF123456_-abcDEF12")!, /<meta name="camp-style-nonce" content="abcDEF123456_-abcDEF12">/);
 });
 
-test("the tour is the repo's docs page, under a policy that reaches nothing of the camp", () => {
-  const page = splashPage()!;
+test("the Tour and the Films page are the repo's built pages, under a policy that reaches nothing of the camp", () => {
+  const page = splashPage()!, raw = readFileSync(SPLASH_FILE, "utf8");
   assert.ok(page, `${SPLASH_FILE} exists`);
-  // As published (the public site) it names no outpost; the server fills in its own (withOutpost),
-  // which the logo reads from this meta.
-  assert.match(page, /<title>Outpost<\/title>/);
+  assert.match(raw, /^<!doctype html>\n<!-- Written by scripts\/site-build\.ts from docs\/site\//, "it is the page the build writes (tests/integration/site-build.test.ts holds it to its source)");
+  // As built it names no outpost; the server fills in its own (withOutpost), which the page's
+  // script reads from this meta and writes beside the logo.
+  assert.match(page, /<title>Outpost: the Tour<\/title>/);
   assert.match(page, /<meta name="outpost" content="">/);
   assert.match(withOutpost(page, "Work"), /<title>Outpost: Work<\/title>[\s\S]*<meta name="outpost" content="Work">/);
-  // It wears the theme picked in mission control (the same saved choice), set before anything is drawn,
-  // and carries both of mission control's palettes.
-  assert.ok(page.indexOf("localStorage.getItem('camp-theme')") < page.indexOf("<style>"), "the saved theme is applied in the head, ahead of the styles");
-  assert.match(page, /:root\[data-theme="dark"\]/);
-  assert.match(page, /:root:not\(\[data-theme="light"\]\)/);
-  const css = ["tokens.css", "palettes.css"].map((file) => readFileSync(new URL(`../../../ui/src/styles/${file}`, import.meta.url), "utf8")).join("");
-  for (const token of ["--bg: #f5efe4", "--accent: #99590c", "--bg: #13110f", "--accent: #f0a640"]) {
-    assert.ok(page.includes(token) && css.includes(token), `${token} is the same in the tour and in mission control`);
+  // It wears the theme picked in mission control (the same saved choices), set before anything is drawn.
+  for (const key of ["camp-theme", "camp-palette", "camp-palette-dark"]) {
+    const at = page.indexOf(`localStorage.getItem("${key}")`);
+    assert.ok(at > 0 && at < page.indexOf("<style>"), `${key} is read in the head, ahead of the styles`);
   }
-  // The other palettes too, light side and dark: the paper, the ink and the accent are the same in both.
-  assert.ok(page.indexOf("localStorage.getItem('camp-palette')") < page.indexOf("<style>"));
-  const shared = ["--bg", "--surface", "--surface-2", "--border", "--border-strong", "--text", "--muted", "--faint", "--accent", "--accent-soft", "--accent-ink"];
-  const blocks = (text: string, selector: string) => text.split(selector).slice(1).map((rest) => rest.slice(0, rest.indexOf("}")));
-  const value = (block: string, name: string) => block.match(new RegExp(`${name}: (#[0-9a-f]{6});`))?.[1];
-  for (const palette of ["harbor", "moss", "heather", "ochre"]) {
-    assert.match(page, new RegExp(`<option value="${palette}">`), `the tour offers ${palette}`);
-    for (const selector of [`:root[data-palette="${palette}"] {`, `:root[data-palette="${palette}"]:not([data-theme="light"]) {`, `:root[data-palette="${palette}"][data-theme="dark"] {`]) {
-      const [inTour] = blocks(page, selector), [inCamp] = blocks(css, selector);
-      assert.ok(inTour && inCamp, `${selector} is in both`);
-      for (const name of shared) {
-        assert.ok(value(inCamp, name), `${selector} sets ${name}`);
-        assert.equal(value(inTour, name), value(inCamp, name), `${name} in ${selector}`);
-      }
-    }
-  }
+  // The file links the Films page as the file beside it in docs/; served, that page is /films,
+  // and a link to one film on it keeps its place.
+  const filmLinks = (html: string) => [...html.matchAll(/href="(\/?films(?:\.html)?(?:#[a-z-]+)?)"/g)].map((m) => m[1]);
+  assert.deepEqual(filmLinks(raw), ["films.html#one-ticket", "films.html#night-shift", "films.html"]);
+  assert.deepEqual(filmLinks(page), ["/films#one-ticket", "/films#night-shift", "/films"]);
+  assert.equal(page.replaceAll('href="/films', 'href="films.html'), raw, "and nothing else of the page is changed");
   assert.equal(splashPage(join(dist, "missing.html")), null);
-  // What it may ask the outpost for is a font or a picture (/fonts/ and /shots/, which answer with
+  // The Films page: the file links the Tour as index.html, and served that is /splash.
+  const films = filmsPage()!, rawFilms = readFileSync(FILMS_FILE, "utf8");
+  assert.ok(films, `${FILMS_FILE} exists`);
+  assert.match(films, /<title>Outpost: the films<\/title>/);
+  assert.equal(rawFilms.match(/href="index\.html"/g)?.length, 2);
+  assert.equal(films.match(/href="\/splash"/g)?.length, 2);
+  assert.doesNotMatch(films, /href="index\.html"/);
+  assert.equal(films.replaceAll('href="/splash"', 'href="index.html"'), rawFilms);
+  assert.equal(filmsPage(join(dist, "missing.html")), null);
+  // What either may ask the outpost for is a font or a picture (/fonts/ and /shots/, which answer with
   // nothing else: site-files.service.ts), and a film to put in a frame (/films/, the same service).
-  // No script or style from anywhere, no request its script could make, and no font written into the page.
+  // No script, style or font from anywhere else, no request its script could make, and no font
+  // written into the page. The one picture written in is the page's icon, which is what data: is for.
   const policy = new Map(SPLASH_CSP.split("; ").map((d) => d.split(" ")).map(([name, ...sources]) => [name, sources]));
   assert.deepEqual([...policy.keys()], ["default-src", "script-src", "style-src", "font-src", "img-src", "frame-src", "base-uri", "form-action", "frame-ancestors"]);
   assert.deepEqual([...policy].filter(([, sources]) => sources.includes("'self'")).map(([name]) => name), ["font-src", "img-src", "frame-src"], "the outpost's own address for fonts, pictures and a frame, and for nothing else");
-  assert.deepEqual(policy.get("font-src"), ["'self'", "https://fonts.gstatic.com"]);
+  assert.deepEqual(policy.get("default-src"), ["'none'"]);
+  assert.deepEqual(policy.get("font-src"), ["'self'"]);
   assert.deepEqual(policy.get("img-src"), ["'self'", "data:"]);
   assert.deepEqual(policy.get("script-src"), ["'unsafe-inline'"]);
-  assert.deepEqual(policy.get("style-src"), ["'unsafe-inline'", "https://fonts.googleapis.com"]);
-  // frame-src 'self' and nothing more: the rebuilt Tour plays a film in a frame, and a film is a
-  // page of its own that the outpost serves beside it (/films/<name>.html). Only the outpost's own
-  // address may be framed, so no page from anywhere else; and of the outpost's own pages only a
-  // film agrees to it, since each of the others answers frame-ancestors 'none' (the app's page,
-  // the Tour itself and the Parts Catalog), which the browser holds whatever this policy allows.
-  // What a film may do once framed is its own policy's business (SITE_FILM_CSP): nothing but draw.
+  assert.deepEqual(policy.get("style-src"), ["'unsafe-inline'"]);
+  // frame-src 'self' and nothing more: the Tour and the Films page play a film in a frame, and a
+  // film is a page of its own that the outpost serves beside them (/films/<name>.html). Only the
+  // outpost's own address may be framed, so no page from anywhere else; and of the outpost's own
+  // pages only a film agrees to it, since each of the others answers frame-ancestors 'none' (the
+  // app's page, the Tour, the Films page and the Parts Catalog), which the browser holds whatever
+  // this policy allows. What a film may do once framed is its own policy's business (SITE_FILM_CSP): nothing but draw.
   assert.deepEqual(policy.get("frame-src"), ["'self'"]);
   for (const other of [UI_CSP, SPLASH_CSP, PARTS_CSP]) assert.match(other, /frame-ancestors 'none'$/, "no other page of the outpost can be put in that frame");
-  assert.doesNotMatch(SPLASH_CSP, /connect-src|media-src|object-src|worker-src|child-src|unsafe-eval|\*/, "no requests back to the camp");
-  // The old Tour, which is still the one served, asks for nothing the policy has stopped allowing:
-  // its stylesheet and fonts are Google's, its pictures are in the page, and it links nothing else.
-  for (const [, href] of page.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]*)"/g)) assert.match(href, /^https:\/\/fonts\.googleapis\.com\//);
-  for (const [, src] of page.matchAll(/<img\b[^>]*\ssrc="([^"]{0,40})/g)) assert.match(src, /^data:image\//);
-  assert.doesNotMatch(page, /@font-face|<script\b[^>]*\ssrc=|url\(\s*["']?data:font/);
-  assert.match(SPLASH_CSP, /default-src 'none'/);
+  assert.doesNotMatch(SPLASH_CSP, /connect-src|media-src|object-src|worker-src|child-src|unsafe-eval|\*|https?:/, "no requests back to the camp, and no other host for anything");
+  // Neither page asks another host for anything: no stylesheet, script or font of anyone else's,
+  // and the only data: address is the icon.
+  for (const html of [page, films]) {
+    assert.doesNotMatch(html, /<link\b[^>]*rel="stylesheet"|<script\b[^>]*\ssrc=|url\(\s*["']?data:font|@import/);
+    assert.deepEqual([...html.matchAll(/(?:src|href)="(data:[^;"]*)/g)].map((m) => m[1]), ["data:image/svg+xml"]);
+    assert.doesNotMatch(html, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource/);
+  }
   assert.match(SPLASH_CSP, /form-action 'none'/);
-  assert.match(SPLASH_CSP, /frame-ancestors 'none'/);
 });
 
 test("the Parts Catalog's site is one file that asks for nothing, with its links pointed at this outpost's tour and the public landing page", () => {
@@ -177,47 +175,7 @@ test("the Parts Catalog's site is one file that asks for nothing, with its links
   assert.match(PARTS_CSP, /frame-ancestors 'none'/);
 });
 
-test("the tour's films are drawn by the page itself, so its policy needs nothing new", () => {
-  const page = splashPage()!;
-  // One films section, with a tab each for six films, and its own link in the top bar.
-  assert.match(page, /<section id="films">/);
-  assert.match(page, /<a href="#films">/, "the top bar links to it");
-  for (const key of ["sky", "ticket", "night"]) {
-    assert.match(page, new RegExp(`<template id="film-${key}-stage">`), `the ${key} film's stage is in the page`);
-    assert.match(page, new RegExp(`id="film-tab-${key}" aria-controls="film-${key}"`), `the ${key} film has its tab`);
-  }
-  assert.match(page, /\{ id: 'films', keys: \['sky', 'whole', 'ticket', 'audit', 'night', 'mark'\] \}/, "the Films section plays the six films it shows");
-  assert.equal(page.slice(page.indexOf("<!-- films:start -->"), page.indexOf("<!-- films:end -->")).match(/role="tab"/g)?.length, 6, "Films has six tabs");
-  assert.match(page, /<p class="lede">Six short films, drawn live in this page\./, "and its lede counts six");
-  // The trail map and the constellation are shown on their own, beside what they show, with no tab.
-  for (const [key, where] of [["trail", "orbit-trail"], ["stars", "kit-memory"]]) {
-    assert.match(page, new RegExp(`<template id="film-${key}-stage">`));
-    const at = page.indexOf(`<!-- film-${key}:start -->`);
-    assert.ok(at > page.indexOf(`id="${where}"`) && at > 0, `the ${key} film is in ${where}`);
-    assert.doesNotMatch(page, new RegExp(`id="film-tab-${key}"`));
-  }
-  // The old Videos section is gone.
-  assert.doesNotMatch(page, /id="videos"/);
-  // They are the pages in docs/films/, written in by `npm run tour:films`: a film changed there and not written in again fails here.
-  assert.ok(withFilms(page) === page, "docs/index.html has the films as they are in docs/films/ (run `npm run tour:films`)");
-  // Writing them in twice is the same as once, and a tour without them gets them.
-  const bare = page.slice(0, page.indexOf("<!-- films-code:start -->")) + page.slice(page.indexOf("<!-- films-code:end -->") + "<!-- films-code:end -->\n".length);
-  assert.ok(withFilms(bare) === page, "the films' code is put back where it was");
-  // Nothing to fetch: no media files, no frames, no requests from the films' code.
-  assert.doesNotMatch(page, /<(video|audio|iframe|source)\b/i);
-  // The screenshots are written into the page itself (data: addresses), so they fetch nothing either: the Tour is
-  // served with img-src data: only (SPLASH_CSP), and the site deploys this one file. Each says what it shows.
-  for (const img of page.match(/<img\b[^>]*>/gi) ?? []) {
-    assert.match(img, /\ssrc="data:image\/webp;base64,/, "a picture in the Tour is inlined");
-    assert.match(img, /\salt="[^"]{20,}"/, "and has alt text");
-  }
-  assert.doesNotMatch(page, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource/);
-  // The films take the page's colours; the few they need beyond those are set for light and for dark.
-  const extra = [...page.matchAll(/--bad: (#[0-9a-f]{6});/g)].map((m) => m[1]);
-  assert.deepEqual(extra, ["#a94630", "#e88468", "#e88468"], "light, then dark by the system, then dark by choice");
-});
-
 test("the page's own addresses are the page; the camp's paths and the tour keep theirs", () => {
   for (const at of ["/home", "/all", "/new", "/c/abc", "/p/site", "/p/site/new", "/projects", "/tickets", "/activity", "/activity/jobs", "/memory/member/scout", "/settings/models", "/browser"]) assert.ok(isAppPath(at), at);
-  for (const at of ["/", "/api/state", "/api/c", "/assets/index.js", "/events", "/splash", "/parts", "/hub.html", "/oauth2/start", "/cats", "/c/../api/state"]) assert.ok(!isAppPath(at), at);
+  for (const at of ["/", "/api/state", "/api/c", "/assets/index.js", "/events", "/splash", "/films", "/films/whole-sky.html", "/parts", "/hub.html", "/oauth2/start", "/cats", "/c/../api/state"]) assert.ok(!isAppPath(at), at);
 });

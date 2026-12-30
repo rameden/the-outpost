@@ -151,7 +151,9 @@ function shown(f: Facts, s: Scribe, p: { shot: string; alt: string; only?: "ligh
   return p.only ? img(shots[0]) : shots.map((x) => img(x, `for-${x.side}`)).join("");
 }
 function picture(f: Facts, s: Scribe, p: Picture, where: string, shotsAt: string): string {
-  if ("todo" in p) { s.todo.push(`${where}: ${p.todo}`); return `<div class="todo-shot"><span>Screenshot to take:</span><span>${esc(p.todo)}</span></div>`; }
+  // A picture still to take is a note to the writer while a stop is drafted. The pages are live, so
+  // it stops the build: nothing is written until the picture is taken (npm run site:shots) and named.
+  if ("todo" in p) { s.todo.push(`${where}: ${p.todo}`); s.problems.push(`${where}: its picture is still to take ("${p.todo}"). Take it with \`npm run site:shots\` and name it (picture: { shot: "…", alt: "…" }).`); return `<div class="todo-shot"><span>Screenshot to take:</span><span>${esc(p.todo)}</span></div>`; }
   const imgs = shown(f, s, p, where, shotsAt);
   return imgs && `<figure class="shot"><div class="chrome"><i></i><i></i><i></i></div>${imgs}${p.caption ? `<figcaption>${s.say(p.caption, where)}</figcaption>` : ""}</figure>`;
 }
@@ -328,6 +330,8 @@ export function tourPage(f: Facts, c: Content, assets: Assets): Built {
   const chapters = t.chapters.map((ch: Chapter, i) => {
     const at = `Chapter ${i + 1} (${ch.id})`;
     if (!/^[a-z][a-z0-9-]*$/.test(ch.id)) s.problems.push(`${at}: its id is its address on the page, so small letters, figures and hyphens only.`);
+    // An outline stands in for a chapter while it is drafted, and the pages are live: it stops the build.
+    if (ch.outline) s.problems.push(`${at} is still in outline. Write its stops and take \`outline\` out before the page is built.`);
     const stops = ch.stops.map((st, n) => stop(f, s, st, n % 2 === 1, at, assets.shotsAt));
     const steps = ch.steps?.length ? stepper(f, s, ch.steps, at, assets.shotsAt) : null;
     const promises = (ch.promises ?? []).map((p) => promise(s, p, at));

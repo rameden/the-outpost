@@ -1,8 +1,26 @@
 # Tour and Promo log
 
-When the Tour (`docs/index.html`) and the Promo page (`docs/landing.html`) were last brought up to date, and which merged pull requests that covered. The `update-tour-promo` skill reads the last entry to know where to start, and adds a new one at the top each time.
+When the Tour (`docs/index.html`), the Promo page (`docs/landing.html`) and the Films page (`docs/films.html`) were last brought up to date, and which merged pull requests that covered. The `update-tour-promo` skill reads the last entry to know where to start, and adds a new one at the top each time.
 
 Each entry: the date (month first), the PR that made the update, the commit on `main` it covers up to (`Covered through`), the PRs it took in, and the ones it looked at and left out.
+
+Since 12/30/2026 the three pages are built from `docs/site/` (`npm run site:build`) and never edited by hand. Entries before that one describe hand edits to pages that no longer exist: they are kept as the record, and their section names (`kit`, `nums`, the films' tabs) are the old pages'.
+
+## 12/30/2026 — #1043 (the rebuild)
+
+The pages were written again from the ground up, in six pull requests, and this one made them the live ones: #1007 (the films' seventh crew member), #1013 (the build and the frame), #1017 (fonts and pictures as files beside the page), #1021 (the Promo page), #1029 (the Tour's chapters 1 to 4), #1035 (chapters 5 to 9, the questions and the Films page), and the swap.
+
+- Covered through: `6547b16f3f4deec3945071eb644b9409ffa2b7a2` (the merge of #1001: the rebuild was planned from the 178 pull requests #825 to #1001 that the old pages were behind)
+- What the pages are now:
+  - The Tour (`docs/index.html`; `/splash` in an outpost, `/about` on the public site): nine chapters in the order a newcomer meets things (a run, the crew, mission control, talking to it, what it remembers, your code and tickets, while you're away, your call, outposts and getting one), 22 stops with a screenshot each, four promises in chapter 8, five questions, and two films played where they stand (the whole sky, the constellation). 2,694 words of a budget of 2,750.
+  - The Promo page (`docs/landing.html`; the public site's `/`): the scroll film, one ask in four beats, the crew of seven, three reasons, five commands. 550 words.
+  - The Films page (`docs/films.html`; `/films` in both): all eight films, each a still with Play. New.
+  - The facts on them (the crew and what each pack calls them, the marks, colours, palettes, fonts, `/commands`) are read from the code as the pages are built; the screenshots are taken by `npm run site:shots` from a throwaway outpost; a budget for words, bytes and pictures holds each page to its job.
+- Took in, new to the pages: Velocity, `/parallel`, the Surveyor (a crew of seven, drawn as line marks under all twelve packs, no emoji), crew badges, a crew member drafted from a line, the button for the one next step, the night shift as it now is.
+- For the reference only, from the same 178: Jira writes behind a card, an outpost run on a feature branch, the nightly restart, choices as rows, the file viewer's previews, the decoration scenes.
+- Left the Tour for the reference (`docs/how-it-works.md` and its neighbours, which a later pull request brings up to date): connectors, other models and how Auto chooses, housekeeping, Standup's controls, the voice providers' data terms, Node's version numbers, the Linux notes, the name's essay and the orb, "Outpost beside Claude Code" as a section, the numbers strip, and the old Tour's Orbit demo and six-film tab strip (the films are on their own page).
+- Not looked at for the pages, merged after the plan was drawn up: #1002 to #1041 other than the rebuild's own. A reader would notice the Walkthrough (#1024, #1028, #1032), the Slack panel, linked threads, posting and the Slack view (#1014, #1019, #1023, #1026, #1031, #1041), each linked folder's tile and catching folders up (#1016, #1022, #1025, #1036). The next update starts from `Covered through` and sorts these.
+- Still to do: the films other than the whole sky wear the Starship pack's names, the night shift film says "at most three small model calls" and the constellation film pins a star; the Tour and the Films page say so in words. Changing a film is its own work.
 
 ## 12/19/2026 — #824
 

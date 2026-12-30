@@ -1,8 +1,8 @@
-// The files the Tour and the Promo page load from beside them (scripts/site-build.ts writes the
-// links): the cuts of the Outpost faces the pages are set in, their screenshots, and the films the
-// Tour plays in a frame. An outpost serves the Tour at /splash, so these are /fonts/<name>.woff2,
-// /shots/<name>.webp and /films/<name>.html, the same places the public site keeps them beside
-// its pages.
+// The files the Tour, the Films page and the Promo page load from beside them (scripts/site-build.ts
+// writes the links): the cuts of the Outpost faces the pages are set in, their screenshots, and the
+// films the Tour and the Films page play in a frame. An outpost serves the Tour at /splash and the
+// Films page at /films, so these are /fonts/<name>.woff2, /shots/<name>.webp and
+// /films/<name>.html, the same places the public site keeps them beside its pages.
 //
 // They are the repo's own files, the same for everyone, so they need no key, as the Tour needs
 // none. That is also why the list is this short: nothing a user wrote, nothing of any camp/, and
@@ -48,12 +48,12 @@ export const SITE_FILMS: readonly string[] = [
 
 // The policy a film is served under. A film is one file that draws itself: its own inline style
 // and script run, and it loads one kind of thing, a font from the outpost that serves it (the
-// Outpost faces beside it at /fonts/, SITE_FONTS, which each film names second in its stacks).
+// Outpost faces beside it at /fonts/, SITE_FONTS, which each film names first in its stacks).
 // Nothing else from the outpost and nothing at all from anywhere else: no picture, no request
-// its script could make, and the fonts a film links from another host are refused, which is
-// why it is set in the Outpost faces here. It has no forms and frames nothing. And only a page
-// of the outpost that serves it may put it in a frame: the Tour (/splash), whose own policy
-// lets it frame the outpost's address and nothing else (SPLASH_CSP, ui-files.service.ts).
+// its script could make, no font of another host's. It has no forms and frames nothing. And only
+// a page of the outpost that serves it may put it in a frame: the Tour (/splash) and the Films
+// page (/films), whose policy lets them frame the outpost's address and nothing else (SPLASH_CSP,
+// ui-files.service.ts).
 export const SITE_FILM_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
