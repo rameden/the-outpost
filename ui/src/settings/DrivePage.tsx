@@ -43,7 +43,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
   const d = home.drive;
   return (
     <div className="unasked-page">
-      <p className="panel-note">What the {w("camp")} does before you ask, while {w("hq")} is open. All of it prepares and proposes: nothing is kept or sent until you approve it.</p>
+      <p className="panel-note">What the {w("camp")} does before you ask, whenever it's running, with or without its page open. All of it prepares and proposes: nothing is kept or sent until you approve it.</p>
       {note && <Banner tone="bad" title={note} />}
 
       <SettingRow className={S.paused ? "pause-row on" : "pause-row"} label="Pause everything"

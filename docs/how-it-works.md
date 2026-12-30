@@ -13,7 +13,8 @@ What the crew is, what the page shows, and how the parts fit together. The page 
 | 🪶 | **Scribe** | Writing and editing docs, posts, emails, READMEs, PR descriptions | Code, new research |
 | 🔨 | **Artificer** | Code: reads, edits, runs, and tests, with shell commands you approve | Prose, open-ended research |
 | 🛡️ | **Warden** | Reviews pull requests and changes, raising only what would matter if it shipped | Nitpicks, fixing the code, posting anything you haven't approved |
-| 🛸 | **Test Pilot** | The hardest missions: bugs nobody can reproduce, migrations with no clean path, problems nobody has mapped. Runs on the strongest model, gets one path working end to end first, and lists every shortcut it took | Routine changes and tests, reviewing, prose, open-ended research |
+| 🪄 | **Wizard** | The hardest quests: bugs nobody can reproduce, migrations with no clean path, problems nobody has mapped. Runs on the strongest model, gets one path working end to end first, and lists every shortcut it took | Routine changes and tests, reviewing, assessing code, prose, open-ended research |
+| 📐 | **Surveyor** | Weighs up code as it stands (a codebase, a module, an approach somebody proposes) and recommends a way forward in the smallest steps that get there. It only reads: a long assessment is saved in its own outputs folder | Making the changes, reviewing one pull request, the bug nobody can pin down, planning |
 
 Ask a crew member for work outside its role and it declines in one line, naming the right teammate. You can add crew members of your own from the **+** on the crew bar.
 

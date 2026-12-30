@@ -29,7 +29,8 @@
 // only your own tickets start work. The text the crew is given is what you and your people wrote
 // in it; everyone else's comments and files are counted and left out.
 //
-// Triggers are polled by mission control while it's open: GitHub's every minute, Jira's and Linear's
+// Triggers are polled by the outpost's server while it runs, page open or not (trigger-work.service.ts):
+// GitHub's every minute, Jira's and Linear's
 // every five (decision 42: no webhooks, so polling is how fast a trigger hears). The first poll of a
 // new trigger only notes what's already there, so turning one on doesn't start a flood of work.
 // After that an item is new when it wasn't there on the last look, which only says so if that look

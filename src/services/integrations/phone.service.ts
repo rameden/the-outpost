@@ -1,6 +1,6 @@
 // Approvals away from your desk, through ntfy (https://ntfy.sh, or your own ntfy server).
 // Off unless you set a topic in camp/settings.json:
-//   "phone": { "topic": "camp-<long random string>", "server": "https://ntfy.sh", "approve": ["plan", "job", "question"] }
+//   "phone": { "topic": "camp-<long random string>", "server": "https://ntfy.sh", "approve": ["plan", "job"] }
 // Subscribe to that topic in the ntfy app. You then get a notification when the camp needs a
 // decision, when a scheduled job reports or fails, when a long expedition ends, and when one a
 // trigger started fails however short it was. Approve / Decline buttons on the notification answer it. A decision's notification is sent under its card's id
