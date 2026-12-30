@@ -362,6 +362,27 @@ test("stopped, the facts are given up: asked for with a stop already made, stopp
   assert.deepEqual([f.files, f.added, f.removed, f.pieces.length], [120, 120, 120, 120]);
 });
 
+test("a change of many files asks git a few things at a time, never all of them at once, and every file is read as it is", async () => {
+  const dir = repo({ ...notes(60, "as it was"), "notes/old.md": lines("gone") }, { ...notes(60, "as it is"), "notes/old.md": null, "notes/new.md": lines("here") });
+  // A git that writes down how many of it are running, and hands on to the real one.
+  const bin = realpathSync.native(mkdtempSync(join(tmpdir(), "walkfacts-git-"))), going = join(bin, "going"), seen = join(bin, "seen");
+  dirs.push(bin);
+  mkdirSync(going);
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh\nmkdir "${going}/$$"\nls "${going}" | wc -l >> "${seen}"\n"${real}" "$@"\ncode=$?\nrmdir "${going}/$$"\nexit $code\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  let f: Facts;
+  try { f = await changeFacts(dir, "HEAD^", "HEAD"); } finally { process.env.PATH = path; }
+  const counts = readFileSync(seen, "utf8").split("\n").filter((l) => l.trim()).map(Number);
+  assert.ok(counts.length > 180, `git was asked ${counts.length} times`);   // (each note as it was and as it is, and its diff)
+  const most = counts.reduce((a, b) => Math.max(a, b), 0);
+  assert.ok(most >= 1 && most <= 8, `${most} gits were running at once`);
+  assert.deepEqual([f.files, f.added, f.removed], [62, 61, 61]);
+  assert.deepEqual(brief(f), { ...Object.fromEntries(Object.keys(notes(60, "")).map((n) => [n, "changed file +1 -1"])), "notes/new.md": "new file +1 -0", "notes/old.md": "removed file +0 -1" });
+  for (let i = 0; i < 60; i++) assert.deepEqual(piece(f, `notes/n${i}.md`).edits, [{ id: `notes/n${i}.md@1`, line: 2, was: 2, added: [`as it is ${i}`], removed: [`as it was ${i}`] }]);
+});
+
 // ---------- With a language server ----------
 
 const SERVED_BASE: Files = {

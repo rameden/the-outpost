@@ -39,6 +39,7 @@ const MAX_IMPORTERS = 80;         // files read for callers, per changed file
 const MAX_IMPORTERS_ALL = 600;    // and in all
 const MAX_ASKS = 150;             // names the server is asked the home of, for hubs
 const SERVER_MS = 60_000;         // the most the language servers are asked for, in all
+const MAX_GITS = 8;               // gits running at once
 
 // ---------- Which files are what ----------
 
@@ -202,7 +203,21 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   const unlessStopped = () => o.signal?.throwIfAborted();
   unlessStopped();
   const env = gitSafeEnv(await gitFilterOverrides(folder));
-  const git = async (args: string[]): Promise<string> => (await run("git", args, { cwd: folder, env, maxBuffer: 512 * 1024 * 1024, timeout: 120_000, signal: o.signal })).stdout;
+  // A few gits at a time, each in the order it was asked for. A change of a hundred files asks for a few hundred of
+  // them, and started all at once they held up everything else the server was doing for a second or two.
+  let busy = 0;
+  const waiting: (() => void)[] = [];
+  const git = async (args: string[]): Promise<string> => {
+    if (busy < MAX_GITS) busy++; else await new Promise<void>((go) => waiting.push(go));
+    try {
+      unlessStopped();
+      return (await run("git", args, { cwd: folder, env, maxBuffer: 512 * 1024 * 1024, timeout: 120_000, signal: o.signal })).stdout;
+    } finally {
+      // (Its place goes straight to the one that has waited longest, when one is waiting.)
+      const next = waiting.shift();
+      if (next) next(); else busy--;
+    }
+  };
   const shaOf = async (rev: string): Promise<string> => {
     const ok = !!rev && !rev.startsWith("-") && !/[\s\0]/.test(rev);
     const sha = ok ? (await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}^{commit}`]).catch(() => "")).trim() : "";
@@ -282,7 +297,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   // A file with a secret's name, now or before the change (.env, a key: the names the crew's own git
   // diff leaves out): none of its lines are read, so none are kept or handed to a model.
   const secret = (c: Changed) => secretUnread(c.path) || secretUnread(c.old);
-  // (Every file is asked of git at once: the reading below then waits on none of them.)
+  // (Every file is asked of git up front, a few at a time: the reading below then waits on none of them.)
   await Promise.all(changed.filter((c) => !secret(c)).flatMap((c) => [c.status === "D" ? null : blob(headSha, c.path), c.status === "A" ? null : blob(baseSha, c.old)]));
   for (const c of changed) {
     unlessStopped();
