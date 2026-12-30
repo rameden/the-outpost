@@ -1,7 +1,7 @@
 // Chapter 6: work that ends in a pull request. Four stops: what the crew knows of a linked folder,
 // a ticket's way to a pull request, bug reports, and /parallel. Held to docs/how-it-works.md
 // ("Tickets" under "The page", "Bug reports" under "The browser", "Code" and "A worktree per
-// writing quest" under "Under the hood"), docs/safety.md ("Nothing leaves without your click") and
+// writing quest" under "Under the hood"), docs/safety.md ("Commits, pushes and pull requests") and
 // src/services/code/repomap.service.ts, src/services/projects/questtrees.service.ts and
 // src/services/run/panel.service.ts.
 import type { Chapter } from "../shape.ts";

@@ -100,6 +100,45 @@ test("the shell rules: from away they only get stricter; loosening one is done o
   assert.deepEqual([st.allow, st.deny], [["npm run build"], []]);
 });
 
+test("the budget: from away it's set and lowered; raised or removed only on the camp's machine", async () => {
+  const budget = async () => (await ask("here", "/api/state")).json.budgetUsd;
+  assert.equal(await budget(), null);
+  await allowed("away", "/api/budget", { usd: null }); // none, as it is
+  await allowed("away", "/api/budget", { usd: 5 }); // a limit where there was none
+  await refused("/api/budget", { usd: 5.5 });
+  for (const usd of [null, "", 0, 0.001]) await refused("/api/budget", { usd }); // each of them is no budget
+  assert.equal(await budget(), 5, "nothing changed by trying");
+  await allowed("away", "/api/budget", { usd: 5 }); // as it is
+  await allowed("away", "/api/budget", { usd: 2 });
+  assert.equal(await budget(), 2);
+  await allowed("here", "/api/budget", { usd: 8 });
+
+  // A project's own budget stands in for the camp's, so it's held to the same.
+  await refused("/api/history", { action: "project.add", name: "Dear", settings: { budgetUsd: 20 } });
+  await allowed("away", "/api/history", { action: "project.add", name: "Cheap", settings: { budgetUsd: 3 } });
+  const cheap = async () => (await ask("here", "/api/state")).json.history.projects.find((p: any) => p.name === "Cheap");
+  const { id } = await cheap();
+  await refused("/api/history", { action: "project.update", id, settings: { budgetUsd: 4 } });
+  await refused("/api/history", { action: "project.update", id, settings: { budgetUsd: 0.001 } });
+  await refused("/api/history", { action: "project.update", id, settings: null }); // its own gone: back to the camp's 8
+  assert.equal((await cheap()).settings.budgetUsd, 3, "nothing changed by trying");
+  await allowed("away", "/api/history", { action: "project.update", id, settings: { budgetUsd: 1 } });
+  await allowed("here", "/api/history", { action: "project.update", id, settings: { budgetUsd: 20 } });
+  await allowed("away", "/api/history", { action: "project.update", id, settings: null }); // down to the camp's 8
+  await allowed("here", "/api/budget", { usd: null });
+});
+
+test("the crew writing to Jira: turned on only on the camp's machine, off from anywhere", async () => {
+  const on = async () => (await settings()).jiraCrewWrite;
+  await refused("/api/jira/crew-write", { on: true });
+  assert.equal(await on(), false, "nothing changed by trying");
+  await allowed("here", "/api/jira/crew-write", { on: true });
+  await allowed("away", "/api/jira/crew-write", { on: true }); // on already: nothing raised
+  assert.equal(await on(), true);
+  await allowed("away", "/api/jira/crew-write", { on: false });
+  assert.equal(await on(), false);
+});
+
 test("the approval reviewer and editing the camp's own code: turned on only on the camp's machine, off from anywhere", async () => {
   for (const [path, read] of [["/api/shell-reviewer", "reviewer"], ["/api/self-edit", "selfEdit"]] as const) {
     assert.equal((await settings())[read], false, path);

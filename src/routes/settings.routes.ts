@@ -3,7 +3,7 @@
 import { emit } from "../services/run/events.service.js";
 import { sandboxAvailable, SANDBOX_NEEDS } from "../services/run/sandbox.service.js";
 import { listModels } from "../providers/models.provider.js";
-import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, forgetShellAllowed, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, adhdRepliesOn, setAdhdReplies, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, pickUpMode, setPickUpMode, isPickUpMode, phoneSettings, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded, setModelPrice, modelPrices } from "../services/outposts/settings.service.js";
+import { budgetUsd, setBudgetUsd, loosensBudget, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, forgetShellAllowed, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, adhdRepliesOn, setAdhdReplies, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, pickUpMode, setPickUpMode, isPickUpMode, phoneSettings, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded, setModelPrice, modelPrices } from "../services/outposts/settings.service.js";
 import { claudeLogin } from "../providers/claude-code.provider.js";
 import { forgetRunnerProbes, runnerConfig, runnerModel, type RunnerId } from "../providers/acp.provider.js";
 import { runnerState, runnersState } from "../providers/runners.provider.js";
@@ -32,7 +32,6 @@ export const settingsRoutes: Route[] = [
   // Auto's policy version and how it compares with fixed models on matched tasks (autoroute.service.ts).
   get("/api/routing", ({ res }) => send(res, 200, { policy: POLICY.version, ...routingReport() })),
 
-  // Per-expedition budget in dollars ({ usd: 2.5 }); 0 or empty removes it.
   // Switch what runs the crew: { runtime: "claude-code" | "api" }.
   // The Anthropic key: { key } saves one, { import: true } saves the one the camp was started with,
   // { key: null } forgets the saved one. A key is set on the camp's own machine only; from
@@ -73,10 +72,13 @@ export const settingsRoutes: Route[] = [
     return send(res, 200, { ok: true, runtime: body.runtime, login });
   }),
 
-  post("/api/budget", { usd: sent }, ({ res, body }) => {
+  // Per-expedition budget in dollars ({ usd: 2.5 }); 0 or empty removes it. From another machine it only goes down.
+  post("/api/budget", { usd: sent }, ({ req, res, body }) => {
     const v = Number(body.usd);
     if (body.usd !== null && body.usd !== "" && (!Number.isFinite(v) || v < 0)) throw refuse(400, "Budget must be a positive number of dollars");
-    setBudgetUsd(body.usd === null || body.usd === "" ? null : v);
+    const usd = body.usd === null || body.usd === "" ? null : v;
+    if (loosensBudget(usd) && !fromHere(req)) throw refuse(403, onlyHere("The budget is raised or removed", "From here you can lower it."));
+    setBudgetUsd(usd);
     return send(res, 200, { ok: true, budgetUsd: budgetUsd() ?? null });
   }),
 

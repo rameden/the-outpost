@@ -16,7 +16,7 @@ import { acceptTools as acceptMcpTools, reconnect as reconnectMcp, remoteServers
 import { CALLBACK_PATH as MCP_CALLBACK, McpAuthError, finishSignIn as finishMcpSignIn, signOut as signOutMcp, startSignIn as startMcpSignIn } from "../services/integrations/mcpauth.service.js";
 import { refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
-import { setJiraCrewWrite } from "../services/outposts/settings.service.js";
+import { jiraCrewWrite, setJiraCrewWrite } from "../services/outposts/settings.service.js";
 import { createOnce, keyOf } from "../utils/once.js";
 import { PORT, fromHere, onlyHere, redirectFor } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
@@ -136,9 +136,13 @@ export const connectorsRoutes: Route[] = [
   // Pick the calendars Home's week shows ({ ids }, or { ids: null } to follow Google Calendar's ticks again).
   post("/api/gcal/calendars", { ids: sent }, async ({ res, body }) => send(res, 200, await pickWeekCalendars(body.ids)), { fails: calendarFault }),
 
-  // Which tickets are pulled in ({ jql }; empty goes back to "assigned to me, not done"). Jira runs it first: a filter it rejects isn't kept.
   // Whether the crew may write to Jira, each write on a card you approve ({ on }): jirawrite.tool.ts.
-  post("/api/jira/crew-write", { on: sent }, ({ res, body }) => send(res, 200, { on: setJiraCrewWrite(body.on) })),
+  // Turned on from this machine only; off from anywhere.
+  post("/api/jira/crew-write", { on: sent }, ({ req, res, body }) => {
+    if (body.on === true && !jiraCrewWrite() && !fromHere(req)) throw refuse(403, onlyHere(`Writing to Jira is turned on for the ${word("crew")}`, "From here you can turn it off."));
+    return send(res, 200, { on: setJiraCrewWrite(body.on) });
+  }),
+  // Which tickets are pulled in ({ jql }; empty goes back to "assigned to me, not done"). Jira runs it first: a filter it rejects isn't kept.
   post("/api/jira/filter", { jql: sent }, async ({ res, body }) => send(res, 200, await saveJiraFilter(body.jql)), { fails: jiraFault }),
 
   // Standup (standup.service.ts): active sprint of the chosen board, boards to pick from,
