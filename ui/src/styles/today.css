@@ -22,18 +22,19 @@
 :root[data-theme="dark"] .home-sky > div { filter: none; opacity: .9; }
 @media (prefers-reduced-motion: reduce) { .home-sky > div { transition: none; } }
 /* The crew over the greeting (HomeCrew.tsx): each at a spot of their own, joined by dashed lines. */
-.crew-sky { position: relative; width: 100%; max-width: 1080px; margin: 0 auto; padding: var(--space-4) var(--space-6) 0; }
-.crew-sky-stars { position: relative; height: 300px; margin: 0; padding: 0; list-style: none; }
-.crew-sky-joins { position: absolute; top: var(--space-4); left: var(--space-6); width: calc(100% - 2 * var(--space-6)); height: 300px; pointer-events: none; }
+.crew-sky { --sky: 200px; position: relative; width: 100%; max-width: 1080px; margin: 0 auto; padding: var(--space-4) var(--space-6) 0; }
+.crew-sky-stars { position: relative; height: var(--sky); margin: 0; padding: 0; list-style: none; }
+.crew-sky-joins { position: absolute; top: var(--space-4); left: var(--space-6); width: calc(100% - 2 * var(--space-6)); height: var(--sky); pointer-events: none; }
 .crew-sky-joins line { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 6; opacity: .45; vector-effect: non-scaling-stroke; }
 .crew-star { position: absolute; left: var(--x); top: var(--y); width: 124px; margin: -22px 0 0 -62px; display: grid; justify-items: center; gap: 4px; }
 .crew-star[data-lead] { margin-top: -28px; }
 .crew-star-ring { border-radius: 50%; background: var(--bg); }
 .crew-star-name { max-width: 100%; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; color: var(--text); font: 600 13px/1.4 var(--sans); white-space: nowrap; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg); }
 .crew-star-line { max-width: 100%; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; line-height: 1.4; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg); }
-.crew-sky-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); margin: var(--space-4) 0 0; padding: 0; list-style: none; }
+.crew-sky-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); margin: var(--space-8) 0 0; padding: 0; list-style: none; }
 .crew-sky-row .crew-star { position: static; margin: 0; }
 .crew-sky-add { position: absolute; top: var(--space-4); right: var(--space-6); }
+@container (max-width: 760px) { .crew-sky { --sky: 240px; } } /* a narrow pane: they stand closer together, so the names need the height (a phone the same, below) */
 .brand-home { height: auto; padding: 0; color: inherit; } /* the logo, a way home from another page (Header.tsx) */
 .brand-machine { font-weight: 700; font-size: 13px; color: var(--accent); white-space: nowrap; } /* the machine it runs on, beside the name, when the page is open on another */
 .home-hero { width: 100%; max-width: 760px; margin: var(--space-6) auto 0; text-align: center; }
@@ -97,10 +98,11 @@
 @media (max-width: 860px) { /* (the page scrolls itself here, not the pane) */
   .mission.at-home { container-type: normal; overflow: visible; }
   .home-sky { position: absolute; inset: 0; height: auto; margin: 0; }
-  .crew-sky { padding-inline: var(--space-3); }
+  .crew-sky { --sky: 240px; padding-inline: var(--space-3); }
   .crew-sky-joins { left: var(--space-3); width: calc(100% - 2 * var(--space-3)); }
   .crew-sky-add { right: var(--space-3); }
   .crew-star:not([data-lead]) { width: 88px; margin-left: -44px; }
+  .crew-star-line { max-width: 88px; }
   .home-hero { padding-inline: var(--space-4); }
   .pc-btn.start-row { flex-wrap: wrap; row-gap: 0; }
   .start-row-title { flex-basis: calc(100% - 40px); white-space: normal; }
