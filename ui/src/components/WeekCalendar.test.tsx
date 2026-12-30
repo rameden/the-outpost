@@ -3,7 +3,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { CalendarWeek } from "../types/camp.ts";
-import { WeekCalendar, daysOf, weekStart } from "./WeekCalendar.tsx";
+import { WeekCalendar, daysOf } from "./WeekCalendar.tsx";
+import { weekStart } from "../utils/week.ts";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
