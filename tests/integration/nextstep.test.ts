@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, whoAsks, type Reply } from "../helpers/fake-api.ts";
+import { canon } from "../../src/utils/platform.ts";
 
 enterSandbox("nextstep");
 let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
@@ -156,7 +157,10 @@ test("a run that leaves commits to push ends with a button for it, though nobody
   assert.equal(turn.next?.who, "artificer");
   assert.equal(turn.reply, "Committed on feed.", "the turn is kept as it was, with the step beside it");
   assert.deepEqual(turn.leftAt?.map((l) => [l.branch, l.tip]), [["feed", git("rev-parse", "HEAD")]]);
-  assert.deepEqual(events.find((e) => e.type === "expedition_end").next, { id: turn.next!.id, label: "Push", who: "artificer" });
+  // The page is told which branch a walkthrough would explain, for the Walk through button beside Push.
+  const { walk, ...next } = events.find((e) => e.type === "expedition_end").next;
+  assert.deepEqual(next, { id: turn.next!.id, label: "Push", who: "artificer" });
+  assert.deepEqual([walk.branch, canon(walk.path), walk.link], ["feed", canon(repo), turn.leftAt![0].link]);
 });
 
 test("none is offered under a question, over one the Quartermaster offered, or when the run was stopped", async () => {

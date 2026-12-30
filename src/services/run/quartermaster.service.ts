@@ -1301,7 +1301,7 @@ export async function runExpedition(
     // The steps that never started because one before them isn't finished: the page's list has no quest to go by for those.
     const heldSteps = exp.board && result.status !== "stopped" ? leftOpen(exp.board).held.map((h) => h.step.n) : [];
     const stepsLeft = result.status === "done" ? unfinishedSteps(exp.board).length : 0;
-    emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, ...(next ? { next: { id: next.id, label: next.label, who: next.who } } : {}), ...(choices ? { choices } : {}), ...(heldSteps.length ? { heldSteps } : {}), ...(stepsLeft ? { stepsLeft } : {}), workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
+    emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, ...(next ? { next: { id: next.id, label: next.label, who: next.who, ...(next.walk ? { walk: next.walk } : {}) } } : {}), ...(choices ? { choices } : {}), ...(heldSteps.length ? { heldSteps } : {}), ...(stepsLeft ? { stepsLeft } : {}), workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     return result;
   } catch (err: any) {
     logFailure(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, err, opts.job, where.project, id);

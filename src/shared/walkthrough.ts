@@ -196,8 +196,10 @@ export type WalkEstimate = {
   model: string;     // what it would be built on
 };
 
-/** What a build took. Tokens are what the model read (cache included) and wrote, over every ask. */
-export type WalkTook = { model: string; seconds: number; asks: number; input: number; output: number; costUsd: number };
+/** What a build took. Tokens are what the model read (cache included) and wrote, over every ask.
+ *  firstFailed: what the check found in the first answer, when a second was asked for: kept
+ *  whether or not the second passed, so the check's rule can be tuned from what it turns down. */
+export type WalkTook = { model: string; seconds: number; asks: number; input: number; output: number; costUsd: number; firstFailed?: string[] };
 
 export type Walkthrough = Stops & {
   id: string;
@@ -225,4 +227,8 @@ export type WalkStatus = {
   behind: boolean;
   walkthrough?: Walkthrough;
   error?: string;     // why the last build of this commit came to nothing: with `failed`, or beside a kept one that was asked for anew
+  uncommitted?: number; // files in the folder with edits nobody committed: a walkthrough explains commits, so they aren't in it
 };
+
+/** A walkthrough asked for in a conversation: the folder's branch, and the run its card sits under. */
+export type Walked = { link: string; path: string; branch: string; after: string };

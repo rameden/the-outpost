@@ -329,3 +329,25 @@ test("help and find open the palette; shortcuts and ticket open their dialogs", 
   command("ticket");
   expect(h.setWizard).toHaveBeenCalledWith({});
 });
+
+test("walkthrough asks for the conversation's own branch (or the folder named), and says why when there's nothing to walk through", async () => {
+  const none = setup();
+  none.command("walkthrough");
+  expect(said(none.store)).toEqual(["A walkthrough explains the branch a conversation's work is on: open one that has made commits."]);
+  expect(calls).toEqual([]);
+
+  const { command, store } = setup({ conversation: conv() });
+  command("walkthrough");
+  command("walkthrough", " links/web/ ");
+  await vi.waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls).toEqual([{ path: "/api/walkthrough", body: { thread: conv().id } }, { path: "/api/walkthrough", body: { thread: conv().id, link: "web" } }]);
+  // It runs beside a run that's going: nothing waits.
+  const busy = setup({ conversation: conv(), convRunning: true });
+  busy.command("walkthrough", "lib");
+  await vi.waitFor(() => expect(calls).toHaveLength(3));
+
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({ error: "There's nothing to walk through here: a walkthrough explains a branch this conversation's work made, and it has made none." }), { status: 409 }))));
+  // A folder not asked about yet: the same ask sent twice in a moment is one send (services/once.service.ts).
+  command("walkthrough", "docs");
+  await vi.waitFor(() => expect(said(store).at(-1)).toMatch(/^There's nothing to walk through here: /));
+});

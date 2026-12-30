@@ -35,6 +35,20 @@ test("each state its work can be left in has its one move, or none", () => {
   assert.equal(label(place({ pull: pull({ state: "CLOSED" }) })), undefined);
 });
 
+test("a push and a new pull request carry the branch to walk through first; clearing up and feedback don't", () => {
+  const walk = { link: "web", path: "/r/web", branch: "feed" };
+  assert.deepEqual(nextMove([place({ pushed: false, ahead: 2 })])?.walk, walk, "before a first push");
+  assert.deepEqual(nextMove([place({ ahead: 1, pull: pull() })])?.walk, walk, "before more commits go to an open pull request");
+  assert.deepEqual(nextMove([place()])?.walk, walk, "before a pull request is opened");
+  assert.deepEqual(nextMove([place({ path: "/r/web-feed", made: true, pushed: false, ahead: 1 })])?.walk, { ...walk, path: "/r/web-feed" }, "the worktree the commits are in, not the linked folder");
+  assert.equal(nextMove([place({ pull: pull({ unanswered: 2 }) })])?.walk, undefined, "feedback is on what's already there to read");
+  assert.equal(nextMove([place({ made: true, pull: pull({ state: "MERGED" }) })])?.walk, undefined, "merged work has gone");
+  // Push itself is as it was: one step for one crew member, whether or not anyone walks through.
+  const push = nextMove([place({ pushed: false, ahead: 2 })])!;
+  assert.deepEqual([push.label, push.who, push.size], ["Push", "artificer", "small"]);
+  assert.doesNotMatch(push.brief, /walk/i);
+});
+
 test("nothing is offered on work that may not be this conversation's, or that a plain yes can't settle", () => {
   assert.equal(label(place({ ahead: 1, ours: false })), undefined, "commits made elsewhere");
   assert.equal(label(place({ ours: false })), undefined);

@@ -20,8 +20,12 @@ import { gzipSync } from "node:zlib";
 // (12/29/2026: 334,000 to 336,000 for a Slack thread in a message, which the message box on the first
 // screen does itself: reading a pasted Slack link, its chip, and reading the thread as the message is
 // sent. The Slack panel of the + menu, and the reading of Slack's markup, load when it's opened.)
+// (12/29/2026: 336,000 to 337,000 for the Walkthrough, of which the first screen shows the Walk through
+// button beside an offered Push or Open a PR, and has /walkthrough in the / menu and the palette: the
+// button, the command, and which runs of a conversation have a card under them. The card, its map, and
+// asking for and reading a walkthrough load with the first card or the first press.)
 export const BUDGET: Record<string, Sizes> = {
-  "index.html": { js: 336_000, css: 67_000 },
+  "index.html": { js: 337_000, css: 67_000 },
   "hub.html": { js: 147_500, css: 70_000 },
 };
 
@@ -39,7 +43,7 @@ export const LATER: readonly string[] = [
   "src/constellation/Constellation.tsx", "src/egg/Barnstorm.tsx", "src/feed/PrDialog.tsx", "src/feed/ThreadStatus.tsx", "src/orbit/Orbit.tsx",
   "src/panels/Jobs.tsx", "src/panels/PullRequests.tsx", "src/panels/Usage.tsx",
   "src/slack/SlackView.tsx", "src/settings/DrivePage.tsx", "src/settings/PilotWindow.tsx", "src/settings/Settings.tsx", "src/settings/StatsPage.tsx",
-  "src/standup/Standup.tsx", "src/styles/standup-view.css", "src/trail/Trail.tsx", "src/whiteout/Whiteout.tsx",
+  "src/standup/Standup.tsx", "src/styles/standup-view.css", "src/trail/Trail.tsx", "src/walkthrough/Card.tsx", "src/walkthrough/walks.ts", "src/whiteout/Whiteout.tsx",
   "src/scenes/arcade/Stack.tsx", ...["autumn", "halloween", "newyear", "spring", "winter"].map((id) => `src/scenes/${id}/pack.ts`),
   "src/utils/highlighter.ts",
 ];

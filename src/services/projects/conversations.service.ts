@@ -22,6 +22,7 @@ import type { CampEvent } from "../run/events.service.js";
 import { emit } from "../run/events.service.js";
 import { feedEventsOf, feedSizes } from "../../stores/feed.store.js";
 import { ranInRepo } from "../../shared/inrepo.js";
+import type { Walked } from "../../shared/walkthrough.js";
 import { loadLinks, LINKS_PATH } from "./links.service.js";
 import { allTurns, copyTurns, foldersOf, THREADS_PATH, type Turn, turnOf, turnsByThread, turnsOf } from "../../stores/threads.store.js";
 import { allQuests, type QuestEntry } from "../../stores/questlog.store.js";
@@ -64,7 +65,7 @@ export type ProjectDetails = { name?: unknown; description?: unknown; links?: un
 const MAX_DESCRIPTION = 4000;
 const MAX_PINS = 12;
 const MAX_CONNECTORS = 50, MAX_CONNECTOR_NAME = 100;
-type Meta = { title?: string; project?: string; category?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string; done?: string | false; doneBy?: DoneBy; slack?: SlackLinked[] }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from; done: when it was marked done (false: you took the mark off, so its ticket closing doesn't put it back); doneBy: who marked it; slack: its linked Slack threads (an empty list: looked for once, or all unlinked)
+type Meta = { title?: string; project?: string; category?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string; done?: string | false; doneBy?: DoneBy; slack?: SlackLinked[]; walks?: Walked[] }; // walks: the walkthroughs asked for in it, each a folder's branch and the run its card sits under; titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from; done: when it was marked done (false: you took the mark off, so its ticket closing doesn't put it back); doneBy: who marked it; slack: its linked Slack threads (an empty list: looked for once, or all unlinked)
 type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta>; defaultProject?: string }; // defaultProject: where a chat from Today starts, unless you pick another
 // (heldFor: the confidential projects you've deleted, by id. What was learned in one stays in the notes kept
 // across projects, so they're held as if it were still here: webaccess.service.ts, strictestWith.)
@@ -104,6 +105,7 @@ export type Conversation = {
   context?: { tokens: number; model: string; window?: number };
   via?: string;          // the chat app it was started from ("slack": a Slack thread, gateway.service.ts), if not the page or terminal
   slack?: SlackLinked[]; // the Slack threads linked to it (slackthreads.service.ts), in the order they were linked
+  walks?: Walked[];      // the walkthroughs asked for in it (walkthrough.service.ts): each folder's branch, and the run its card sits under
   links?: string[];      // linked folders attached to it along the way, beyond its project's own
   without?: string[];    // folders it's without: left out when it started, or taken out since (the crew sees nothing of them here)
   // The worktrees its latest run worked in, by linked folder. base: the commit the work started from. created: the camp made it.
@@ -288,6 +290,7 @@ export function history(): History {
       expeditions: [...expeditions], status: last.status,
       ...copyFolders(inPlay), ...(meta.via ? { via: meta.via } : {}), ...(context ? { context } : {}), ...(done ? { done } : {}),
       ...(slackOf(meta).length ? { slack: slackOf(meta) } : {}),
+      ...(walksOf(meta).length ? { walks: walksOf(meta) } : {}),
     });
   }
   conversations.sort((a, b) => b.updated.localeCompare(a.updated));
@@ -366,6 +369,26 @@ export function slackLooked(thread: string) {
     if (Array.isArray(s.meta[thread]?.slack) || s.meta[thread]?.removed) return;
     s.meta[thread] = { ...(s.meta[thread] ?? {}), slack: [] };
     save(s);
+  });
+}
+
+// ---------- Its walkthroughs ----------
+// A walkthrough asked for in a conversation leaves a card under one of its runs. The walkthrough
+// itself is kept for its branch's commit (stores/walkthroughs.store.ts); what's kept here is only
+// that this conversation asked, and where its card sits. One for a folder: asked for again under a
+// later run, the card moves there.
+const MAX_WALKS = 8;
+const isWalked = (w: any): w is Walked => !!w && typeof w === "object" && [w.link, w.path, w.branch, w.after].every((v) => typeof v === "string" && v);
+const walksOf = (meta: Meta | undefined): Walked[] => (Array.isArray(meta?.walks) ? meta!.walks!.filter(isWalked) : []);
+export function noteWalk(thread: string, walk: Walked): Walked | undefined {
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load(), meta = s.meta[thread] ?? {};
+    if (meta.removed) return undefined;
+    const had = walksOf(meta), one: Walked = { link: walk.link, path: walk.path, branch: walk.branch, after: walk.after };
+    if (had.some((w) => JSON.stringify(w) === JSON.stringify(one))) return one;
+    s.meta[thread] = { ...meta, walks: [...had.filter((w) => !(w.link === one.link && w.path === one.path)), one].slice(-MAX_WALKS) };
+    save(s);
+    return one;
   });
 }
 
@@ -544,7 +567,7 @@ export function awaitingTicket(): Pick<Conversation, "id" | "jira" | "linear" | 
 }
 export const hasTitle = (thread: string) => !!load().meta[thread]?.titled;
 // (Its linked Slack threads go with it: nothing is checked or brought in for one that's off the list.)
-export const removeConversation = (thread: string) => setMeta(thread, { removed: true, slack: undefined });
+export const removeConversation = (thread: string) => setMeta(thread, { removed: true, slack: undefined, walks: undefined });
 // Moved to another outpost (handover.service.ts): gone from this one's history, with where it went.
 export function markMoved(thread: string, to: string) {
   return changingFile(CONVERSATIONS_PATH, () => {

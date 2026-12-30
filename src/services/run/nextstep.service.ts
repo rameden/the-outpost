@@ -14,7 +14,9 @@ import { CREW, turnedDownFor } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
 
-export type NextStep = { id: string; who: string; brief: string; label: string; size?: "small" | "full" };
+// walk: the folder whose branch the step would push or open a pull request for, when the camp
+// offered it (nextmove.service.ts): the page puts Walk through beside the button.
+export type NextStep = { id: string; who: string; brief: string; label: string; size?: "small" | "full"; walk?: { link: string; path: string; branch: string } };
 // What the offer is kept on while the run goes: the run's Expedition (expedition.service.ts).
 export type Offers = { next?: NextStep };
 
