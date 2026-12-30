@@ -26,10 +26,11 @@ export const camp = (over: Partial<CampState["settings"]> = {}) => ({
   },
 }) as unknown as CampState;
 
-export function show(section: SettingsSection, S = camp()) {
+// at: the tile of the section a way in means, open on arrival.
+export function show(section: SettingsSection, S = camp(), at?: string) {
   const refresh = vi.fn();
   const setSection = vi.fn();
   const onClose = vi.fn();
-  render(<Settings S={S} section={section} setSection={setSection} refresh={refresh} onAttachLink={() => {}} onClose={onClose} />);
+  render(<Settings S={S} section={section} at={at} setSection={setSection} refresh={refresh} onAttachLink={() => {}} onClose={onClose} />);
   return { refresh, setSection, onClose };
 }

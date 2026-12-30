@@ -7,13 +7,18 @@ import type { Link, RepoInfo } from "../types/camp.ts";
 import { FoldersPage, standing } from "./FoldersPage.tsx";
 import { camp, posts, show, stubPosts } from "./settings.fixtures.tsx";
 
-// The linked folders git has a repository for: none, unless a test says.
+// The linked folders git has a repository for: none, unless a test says. silent: the ones git gave no
+// answer about, and why, which the camp answers 503 for, with the rest.
 let repos: RepoInfo[] = [];
+let silent: { link: string; why: string }[] = [];
 beforeEach(() => {
   repos = [];
+  silent = [];
   stubPosts();
   const others = fetch;
-  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => path === "/api/repos" ? new Response(JSON.stringify({ repos })) : others(path, init)));
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => path !== "/api/repos" ? others(path, init)
+    : silent.length ? new Response(JSON.stringify({ error: `Git gave no answer about links/${silent[0].link}: ${silent[0].why}`, repos, unread: silent }), { status: 503 })
+    : new Response(JSON.stringify({ repos }))));
 });
 // A folder's tile, and what it says under the name.
 const tile = (name: string) => screen.getByText(name, { selector: ".pc-provtile__name" }).closest("button")!;
@@ -132,6 +137,7 @@ test("a repository's own hooks: off until trusted as the file is, and asked agai
 
   const changed = { ...repoHooks, state: "changed", sha256: "b".repeat(64) };
   render(<FoldersPage S={withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 1, trustedHooks: sha256, repoHooks: changed }] } as Partial<CampState>)} refresh={() => {}} onAttachLink={() => {}} />);
+  await waitFor(() => expect(says("site")).toBe("Hooks changed")); // said on the tile before it's opened
   openSite();
   expect(screen.getByText(/has changed since you trusted it, so its hooks are off/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Trust it as it is now" }));
@@ -188,6 +194,7 @@ test("a tile says how the folder stands: by its last catch-up, and by its date o
   const now = Date.parse("2026-12-29T09:00:00"), l = (c?: Link["caughtUp"]) => ({ name: "site", path: "/Users/me/site", access: "write", added: "", caughtUp: c }) as Link;
   expect(standing(l(), undefined, { now })).toEqual({ status: "Not a repository" });
   expect(standing(l(), undefined, { now, unread: true })).toEqual({ status: "Reading…" });
+  expect(standing(l(), undefined, { now, unread: true, why: "git took longer than 20 seconds." })).toEqual({ status: "Couldn't read", tone: "bad" });
   expect(standing(l(), repo(), { now })).toEqual({ status: "Not caught up yet" });
   expect(standing(l(caughtUp()), repo(), { now })).toEqual({ status: "Up to date", ok: true });
   expect(standing(l(caughtUp({ moved: 1 })), repo(), { now })).toEqual({ status: "Moved 1 commit", ok: true });
@@ -196,6 +203,48 @@ test("a tile says how the folder stands: by its last catch-up, and by its date o
   expect(standing(l(caughtUp({ ok: false })), repo(), { now })).toEqual({ status: "Couldn't catch up", tone: "bad" });
   expect(standing(l(caughtUp({ at: "2026-12-08T03:30:00" })), repo(), { now })).toEqual({ status: "Caught up 12/08" });
   expect(standing(l(caughtUp()), repo(), { now, catching: true })).toEqual({ status: "Catching up…", tone: "live" });
+});
+
+test("a tile says a repository's own hooks changed since they were trusted, ahead of anything but a failure", () => {
+  const now = Date.parse("2026-12-29T09:00:00"), changed = { state: "changed", sha256: "b".repeat(64), hooks: [], dropped: 0 };
+  const l = (more: object, c?: Link["caughtUp"]) => ({ name: "site", path: "/Users/me/site", access: "write", added: "", caughtUp: c, ...more }) as Link;
+  expect(standing(l({ repoHooks: changed }, caughtUp()), repo(), { now })).toEqual({ status: "Hooks changed", tone: "live" });
+  expect(standing(l({ claudeHooks: { ...changed, skipped: [] } }, caughtUp({ left: true })), repo(), { now })).toEqual({ status: "Hooks changed", tone: "live" });
+  expect(standing(l({ repoHooks: changed }), undefined, { now })).toEqual({ status: "Hooks changed", tone: "live" });
+  expect(standing(l({ repoHooks: changed }, caughtUp({ ok: false })), repo(), { now })).toEqual({ status: "Couldn't catch up", tone: "bad" });
+  expect(standing(l({ repoHooks: changed }), undefined, { now, unread: true, why: "git took longer than 20 seconds." })).toEqual({ status: "Couldn't read", tone: "bad" });
+  expect(standing(l({ repoHooks: changed }, caughtUp()), repo(), { now, catching: true })).toEqual({ status: "Catching up…", tone: "live" });
+  // Hooks that are trusted, or not trusted yet, leave the tile to say how the folder stands.
+  expect(standing(l({ repoHooks: { ...changed, state: "trusted" }, claudeHooks: { ...changed, state: "untrusted", skipped: [] } }, caughtUp()), repo(), { now })).toEqual({ status: "Up to date", ok: true });
+});
+
+test("a tile says Up to date only of a branch that was compared with its remote, and that the folder is still on", () => {
+  const now = Date.parse("2026-12-29T09:00:00"), l = (c?: Link["caughtUp"]) => ({ name: "site", path: "/Users/me/site", access: "write", added: "", caughtUp: c }) as Link;
+  // Nothing to compare with: it says which, in a plain pill, however old the catch-up is.
+  expect(standing(l(caughtUp({ uncompared: "remote", said: ["It has no remote, so there's nothing to catch it up from."] })), repo(), { now })).toEqual({ status: "No remote" });
+  expect(standing(l(caughtUp({ uncompared: "remote", at: "2026-12-08T03:30:00" })), repo(), { now })).toEqual({ status: "No remote" });
+  expect(standing(l(caughtUp({ uncompared: "upstream", branch: "pricing-page" })), repo("site", "pricing-page"), { now })).toEqual({ status: "Follows no branch" });
+  expect(standing(l(caughtUp({ uncompared: "own" })), repo(), { now })).toEqual({ status: "Updated by Outpost" });
+  expect(standing(l(caughtUp({ uncompared: "detached", branch: "" })), repo("site", "(detached)"), { now })).toEqual({ status: "On no branch" });
+  // Main moved forward meanwhile is still said.
+  expect(standing(l(caughtUp({ uncompared: "upstream", branch: "pricing-page", moved: 2 })), repo("site", "pricing-page"), { now })).toEqual({ status: "Moved 2 commits", ok: true });
+  // On another branch since: what the catch-up came to was about the one it was on.
+  expect(standing(l(caughtUp()), repo("site", "pricing-page"), { now })).toEqual({ status: "Branch switched" });
+  expect(standing(l(caughtUp({ moved: 3 })), repo("site", "pricing-page"), { now })).toEqual({ status: "Branch switched" });
+  expect(standing(l(caughtUp({ branch: "" })), repo("site", "main"), { now })).toEqual({ status: "Branch switched" });
+  expect(standing(l(caughtUp({ ok: false })), repo("site", "pricing-page"), { now })).toEqual({ status: "Couldn't catch up", tone: "bad" });
+  expect(standing(l(caughtUp({ left: true })), repo("site", "pricing-page"), { now })).toEqual({ status: "Left as it is", tone: "live" });
+  // A record kept before the catch-up said what it compared reads as it did.
+  expect(standing(l(caughtUp()), repo(), { now })).toEqual({ status: "Up to date", ok: true });
+});
+
+test("the panel of a folder that has switched branches says which one its last catch-up was on", async () => {
+  repos = [repo("site", "pricing-page")];
+  const S = withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 12, caughtUp: caughtUp() }] } as Partial<CampState>);
+  render(<FoldersPage S={S} refresh={() => {}} onAttachLink={() => {}} />);
+  await waitFor(() => expect(says("site")).toBe("Branch switched"));
+  openSite();
+  expect(screen.getByText(/Last caught up 12\/29\/2026.*, by the clock, when it was on main: main is up to date with origin\/main\./)).toBeTruthy();
 });
 
 test("a repository is caught up from its own panel, by itself; a folder that isn't one has no such button", async () => {
@@ -215,6 +264,20 @@ test("a repository is caught up from its own panel, by itself; a folder that isn
   expect(screen.getByText(/Not a git repository of its own/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Catch up" })).toBeNull();
   expect(screen.getByRole("button", { name: "Attach" })).toBeTruthy();
+});
+
+test("a folder git gives no answer about says so, with why, and the other folders' tiles say how they stand", async () => {
+  repos = [repo("site", "pricing-page")];
+  silent = [{ link: "stuck", why: "git worktree list took longer than 20 seconds." }];
+  const S = withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 12, caughtUp: caughtUp({ at: new Date().toISOString(), branch: "pricing-page" }) }, { name: "notes", path: "/Users/me/notes", access: "read", files: 3 }, { name: "stuck", path: "/Volumes/away/stuck", access: "write", files: 1 }] } as Partial<CampState>);
+  render(<FoldersPage S={S} refresh={() => {}} onAttachLink={() => {}} />);
+  await waitFor(() => expect(says("stuck")).toBe("Couldn't read"));
+  expect(says("site")).toBe("Up to date");
+  expect(says("notes")).toBe("Not a repository");
+  fireEvent.click(tile("stuck"));
+  expect(screen.getByText(/Git gave no answer about this folder/)).toBeTruthy();
+  expect(screen.getByText("git worktree list took longer than 20 seconds.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Catch up" })).toBeNull();
 });
 
 test("what's typed for one folder and not saved doesn't follow to the next folder opened", () => {

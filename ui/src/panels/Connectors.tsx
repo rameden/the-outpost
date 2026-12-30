@@ -21,6 +21,7 @@ import { complain } from "../components/StatusLine.tsx";
 import { ToolChangesDialog } from "./ToolChanges.tsx";
 
 import { w, a as an } from "../utils/words.ts";
+import { serverTile } from "../settings/sections.ts";
 import type { Panel } from "./types.ts";
 
 // Commands the camp runs by itself in a linked folder: checks after a quest changes files there,
@@ -225,16 +226,23 @@ export function RepoHooksTrust({ link, repo, from, refresh, open }: { link: Link
 }
 
 // What an MCP server's tile says. One that's connected and has tools held back is one to look at, so it says that.
+// So is one with tools left out (what they'd put in a prompt is too long), or whose lists weren't read to their
+// end: the crew works without something it has, which its card says in full.
 type Server = CampState["connectors"][number];
 export function serverStanding(c: Server): Standing {
   if (c.state === "error") return { status: "Error", tone: "bad" };
   if (c.state === "signin") return { status: "Sign in needed", tone: "live" };
   if (c.changes?.length) return { status: "Tools changed", tone: "live" };
+  if (c.state === "connected" && c.refused?.length) return { status: "Tools left out", tone: "live" };
+  if (c.state === "connected" && c.cut?.length) return { status: "Not all read", tone: "live" };
   return c.state === "connected" ? { status: "Connected", ok: true } : { status: "Not started" };
 }
 
-export function Connectors({ S, refresh }: Panel) {
-  const [open, setOpen] = useState("");
+// at: the tile a way in means (Jira's from Standup, Slack's server from the Slack view), which is open on
+// arrival, and opens if another is asked for while the page is up. One that isn't here opens nothing.
+export function Connectors({ S, refresh, at = "" }: Panel & { at?: string }) {
+  const [open, setOpen] = useState(at);
+  useEffect(() => { if (at) setOpen(at); }, [at]);
   const [reconnecting, setReconnecting] = useState<string | null>(null);
   // Start an MCP server again, with its entry in camp/mcp.json as it is now. What it says (connected,
   // or the error) comes back in the next refresh.
@@ -283,7 +291,7 @@ export function Connectors({ S, refresh }: Panel) {
     const wantsSignIn = c.state === "signin";
     const agents = c.agents.map((a) => S.characters.find((x) => x.id === a)).filter((x) => !!x).map((x) => x.name).join(", ") || "nobody yet";
     return {
-      id: `mcp:${c.name}`, name: c.name, ...serverStanding(c),
+      id: serverTile(c.name), name: c.name, ...serverStanding(c),
       panel: (
         <ProviderCard name={c.name} {...serverStanding(c)} note={c.description}>
           <div className="conn-body">

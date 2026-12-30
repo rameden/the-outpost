@@ -45,6 +45,19 @@ test("Settings opens on the section named, else the last one used, else General"
   expect(hook.result.current.settings).toBe("connectors");
 });
 
+test("Settings can open on one tile of a section, which is forgotten once another section or way in is chosen", () => {
+  const { hook } = open();
+  expect(hook.result.current.settingsAt).toBe("");
+  act(() => hook.result.current.openSettings("connectors", "jira"));
+  expect([hook.result.current.settings, hook.result.current.settingsAt]).toEqual(["connectors", "jira"]);
+  act(() => hook.result.current.setSection("folders"));
+  expect(hook.result.current.settingsAt).toBe("");
+  act(() => hook.result.current.openSettings("connectors", "mcp:slack"));
+  act(() => hook.result.current.closeSettings());
+  act(() => hook.result.current.openSettings("connectors"));
+  expect([hook.result.current.settings, hook.result.current.settingsAt]).toEqual(["connectors", ""]);
+});
+
 test("a section kept that isn't one any more is passed over for General", () => {
   localStorage.setItem("camp-settings", "nonsense");
   const { hook } = open();

@@ -100,6 +100,7 @@ function keep(r: CaughtUpLinks) {
 // ---------- What each folder's panel says ----------
 // path: where the link pointed when it was caught up.
 type KeptFolder = LinkLastCaughtUp & { path: string };
+const isUncompared = (u: unknown): u is NonNullable<LinkLastCaughtUp["uncompared"]> => u === "remote" || u === "detached" || u === "upstream" || u === "own"; // (a record kept before this was has none)
 const isKept = (f: any): f is KeptFolder => isFolder({ ...f, link: "" }) && typeof f.path === "string" && typeof f.at === "string" && Number.isFinite(Date.parse(f.at));
 const eachKept = (): Record<string, unknown> => {
   const r = readJsonOr(EACH, null);
@@ -113,7 +114,7 @@ function keepEach(done: CaughtUpLinks) {
     for (const [name, f] of Object.entries(eachKept())) if (isKept(f) && paths.get(name) === f.path) now[name] = f;
     for (const f of done.folders) {
       const path = paths.get(f.link);
-      if (path !== undefined) now[f.link] = { at: done.at, by: done.by, path, ok: f.ok, branch: f.branch, moved: f.moved, left: f.left === true, said: f.said };
+      if (path !== undefined) now[f.link] = { at: done.at, by: done.by, path, ok: f.ok, branch: f.branch, moved: f.moved, left: f.left === true, said: f.said, ...(f.uncompared ? { uncompared: f.uncompared } : {}) };
     }
     mkdirSync(NIGHT_DIR, { recursive: true });
     writeJsonAtomic(EACH, now);
@@ -125,7 +126,7 @@ export function lastCaughtUp(): (link: { name: string; path: string }) => LinkLa
   return (link) => {
     const f = each[link.name];
     if (!isKept(f) || f.path !== link.path) return undefined;
-    return { at: f.at, by: f.by === "night" ? "night" : "you", ok: f.ok, branch: typeof f.branch === "string" ? f.branch : "", moved: f.moved, left: f.left === true, said: f.said };
+    return { at: f.at, by: f.by === "night" ? "night" : "you", ok: f.ok, branch: typeof f.branch === "string" ? f.branch : "", moved: f.moved, left: f.left === true, said: f.said, ...(isUncompared(f.uncompared) ? { uncompared: f.uncompared } : {}) };
   };
 }
 
