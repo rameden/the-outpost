@@ -39,6 +39,7 @@ const MAX_IMPORTERS = 80;         // files read for callers, per changed file
 const MAX_IMPORTERS_ALL = 600;    // and in all
 const MAX_ASKS = 150;             // names the server is asked the home of, for hubs
 const SERVER_MS = 60_000;         // the most the language servers are asked for, in all
+const MAX_GITS = 8;               // gits running at once
 
 // ---------- Which files are what ----------
 
@@ -83,6 +84,10 @@ export function hunksOf(patch: string): Hunk[] {
   return out;
 }
 
+// A file's own name, for git to take as it's written. Where git expects a pattern, app/[id]/page.tsx is one
+// (it's app/i/page.tsx and app/d/page.tsx too), and so is a name with a star or one that begins with a colon.
+const literal = (path: string) => `:(literal)${path}`;
+
 // ---------- Repeats ----------
 
 // A line worth matching: long enough, more than punctuation and one word, and not an import (those repeat by nature).
@@ -119,12 +124,14 @@ export function repeatsOf(pieces: Piece[]): Repeat[] {
     for (const a of found) { join(first, `${a.file}:${a.line}`); join(first, `${a.file}:${a.line + 1}`); }
   }
   const joined = new Map<string, At[]>();
-  for (const k of up.keys()) { const r = root(k), at = lines.get(k); if (at) joined.set(r, [...(joined.get(r) ?? []), at]); }
+  // (Each list is added to where it is, here and below: copied out for every line, a file of thousands of pasted lines took seconds.)
+  const add = (to: Map<string, At[]>, key: string, more: At[]) => { const had = to.get(key); if (had) for (const at of more) had.push(at); else to.set(key, [...more]); };
+  for (const k of up.keys()) { const r = root(k), at = lines.get(k); if (at) add(joined, r, [at]); }
   // (Two runs in the very same edits are one thing pasted, with a line that differs in the middle.)
   const groups = new Map<string, At[]>();
   for (const group of joined.values()) {
     const key = [...new Set(group.map((a) => a.edit.id))].sort().join("\n");
-    groups.set(key, [...(groups.get(key) ?? []), ...group]);
+    add(groups, key, group);
   }
 
   const order = new Map(pieces.map((p, i) => [p.id, i]));
@@ -138,12 +145,16 @@ export function repeatsOf(pieces: Piece[]): Repeat[] {
       if (last && last[0].edit === at.edit) last.push(at); else places.push([at]);
     }
     if (new Set(places.map((p) => p[0].file)).size < 2) continue;
-    const inAll = places[0].map((a) => a.text).filter((t) => places.every((p) => p.some((a) => a.text === t)));
-    const most = (t: string) => places.filter((p) => p.some((a) => a.text === t)).length;
-    const top = Math.max(...places[0].map((a) => most(a.text)));
+    // How many of the places have each line, counted once for them all.
+    const has = new Map<string, number>();
+    for (const p of places) for (const t of new Set(p.map((a) => a.text))) has.set(t, (has.get(t) ?? 0) + 1);
+    const most = (t: string) => has.get(t) ?? 0;
+    const first = places[0].map((a) => a.text);
+    const inAll = first.filter((t) => most(t) === places.length);
+    const top = first.reduce((n, t) => Math.max(n, most(t)), 0);
     out.push({
       id: "",
-      lines: inAll.length ? inAll : places[0].map((a) => a.text).filter((t) => most(t) === top),
+      lines: inAll.length ? inAll : first.filter((t) => most(t) === top),
       test: places.every((p) => p[0].piece.test),
       places: places.map((p) => ({ file: p[0].file, piece: p[0].piece.id, edit: p[0].edit.id, line: p[0].line, count: p[p.length - 1].line - p[0].line + 1 })),
     });
@@ -162,6 +173,8 @@ export type FactsOptions = {
   navFor?: (lang: ServerLang) => Promise<Nav | null>;
   /** The most the servers are asked for, in all; what's left over is found by imports. */
   serverMs?: number;
+  /** Stop: once it's aborted the facts are given up (thrown, as the signal's own reason), and any git still running is ended. */
+  signal?: AbortSignal;
 };
 
 const LOOSE_NAME: Record<Loose, string> = { imports: "imports", comment: "comments", code: "loose code" };
@@ -189,13 +202,32 @@ function declared(units: Units, u: Unit, beside: Unit[]): string {
   return own.join("\n").replace(/[\s,;]+$/, "");
 }
 
-/** The facts of the change from `base` to `head` in the repository at `folder`. Throws when git doesn't know either. */
+/** The facts of the change from `base` to `head` in the repository at `folder`. Throws when git doesn't know either, and when it's stopped (o.signal). */
 export async function changeFacts(folder: string, base: string, head: string, o: FactsOptions = {}): Promise<Facts> {
+  // Stopped: nothing more is worked out. Asked between files and before each of the slow parts, since a git
+  // that was ended reads below as a file that isn't there or a question with no answer, not as a stop.
+  const unlessStopped = () => o.signal?.throwIfAborted();
+  unlessStopped();
   const env = gitSafeEnv(await gitFilterOverrides(folder));
-  const git = async (args: string[]): Promise<string> => (await run("git", args, { cwd: folder, env, maxBuffer: 512 * 1024 * 1024, timeout: 120_000 })).stdout;
+  // A few gits at a time, each in the order it was asked for. A change of a hundred files asks for a few hundred of
+  // them, and started all at once they held up everything else the server was doing for a second or two.
+  let busy = 0;
+  const waiting: (() => void)[] = [];
+  const git = async (args: string[]): Promise<string> => {
+    if (busy < MAX_GITS) busy++; else await new Promise<void>((go) => waiting.push(go));
+    try {
+      unlessStopped();
+      return (await run("git", args, { cwd: folder, env, maxBuffer: 512 * 1024 * 1024, timeout: 120_000, signal: o.signal })).stdout;
+    } finally {
+      // (Its place goes straight to the one that has waited longest, when one is waiting.)
+      const next = waiting.shift();
+      if (next) next(); else busy--;
+    }
+  };
   const shaOf = async (rev: string): Promise<string> => {
     const ok = !!rev && !rev.startsWith("-") && !/[\s\0]/.test(rev);
     const sha = ok ? (await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}^{commit}`]).catch(() => "")).trim() : "";
+    unlessStopped();
     if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`git doesn't know the commit ${JSON.stringify(rev)} in ${folder}`);
     return sha;
   };
@@ -271,15 +303,16 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   // A file with a secret's name, now or before the change (.env, a key: the names the crew's own git
   // diff leaves out): none of its lines are read, so none are kept or handed to a model.
   const secret = (c: Changed) => secretUnread(c.path) || secretUnread(c.old);
-  // (Every file is asked of git at once: the reading below then waits on none of them.)
+  // (Every file is asked of git up front, a few at a time: the reading below then waits on none of them.)
   await Promise.all(changed.filter((c) => !secret(c)).flatMap((c) => [c.status === "D" ? null : blob(headSha, c.path), c.status === "A" ? null : blob(baseSha, c.old)]));
   for (const c of changed) {
+    unlessStopped();
     if (secret(c)) { whole(c, "file", []).piece.held = "secret"; continue; }
     const headText = c.status === "D" ? null : await blob(headSha, c.path);
     if (generatedPath(c.path) || marked.has(c.path) || (headText !== null && generatedText(headText))) { whole(c, "generated", []); continue; }
     if (c.binary) { whole(c, "file", []); continue; }
     const paths = c.old !== c.path ? [c.old, c.path] : [c.path];
-    const hunks = hunksOf(await git([...DIFF, "-U0", baseSha, headSha, "--", ...paths]));
+    const hunks = hunksOf(await git([...DIFF, "-U0", baseSha, headSha, "--", ...paths.map(literal)]));
     const code = !!grammarOf(c.path) && c.status !== "D";
     const now = code ? await unitsAt(headSha, c.path) : null;
     if (!now) { whole(c, "file", hunks); continue; }
@@ -391,6 +424,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   }
 
   // ---- What uses what ----
+  unlessStopped();
   const tree = new Set((await git(["ls-tree", "-r", "--name-only", "-z", headSha])).split("\0").filter(Boolean));
   const targets = new Map<string, Build>();
   for (const b of builds.values()) if (b.unit && DEFINES.has(b.piece.kind) && b.piece.state !== "removed") targets.set(b.piece.id, b);
@@ -492,6 +526,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
 
   // The changed files first: uses among the pieces, hubs, and callers in the same file.
   for (const [file, info] of perFile) {
+    unlessStopped();
     const names = await namesAt(file), units = info.units!;
     if (!names) continue;
     for (const ref of names.refs) {
@@ -523,11 +558,15 @@ export async function changeFacts(folder: string, base: string, head: string, o:
       const names = await namesAt(file);
       const own = new Set([...targets.values()].filter((b) => b.piece.file === file).map((b) => b.unit!.own));
       if (!importers.length || !names || (names.defaultName && own.has(names.defaultName)) || [...names.renamed.values()].some((n) => own.has(n))) return importers;
-      return grep(["-w", "-F", ...[...own].flatMap((n) => ["-e", n])], importers);
+      return grep(["-w", "-F", ...[...own].flatMap((n) => ["-e", n])], importers.map(literal));
     };
     for (const file of [...withTargets].filter(followsImports)) {
-      const stem = posix.basename(file).replace(/\.[^.]+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const importers = (await grep(["-E", "-e", `/${stem}(\\.[cm]?[jt]sx?)?["']`], CODE)).filter((f) => f !== file);
+      unlessStopped();
+      const plain = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const stem = plain(posix.basename(file).replace(/\.[^.]+$/, ""));
+      // A folder's index file is imported by the folder's name alone as well ("./store" for store/index.ts).
+      const folder = stem === "index" && posix.dirname(file) !== "." ? plain(posix.basename(posix.dirname(file))) : "";
+      const importers = (await grep(["-E", "-e", `/${stem}(\\.[cm]?[jt]sx?)?["']`, ...(folder ? ["-e", `/${folder}["']`] : [])], CODE)).filter((f) => f !== file);
       const hits = await mentioning(file, importers);
       // (The nearest first: the same folder, then the ones beside it.)
       const near = (f: string) => { const a = posix.dirname(f).split("/"), b = posix.dirname(file).split("/"); let n = 0; while (n < a.length && a[n] === b[n]) n++; return a.length + b.length - 2 * n; };
@@ -536,6 +575,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
       if (some.length < hits.length) cut.push(file);
       await Promise.all(some.map((f) => blob(headSha, f)));
       for (const f of some) {
+        unlessStopped();
         if (read.has(f)) continue;
         read.add(f);
         left--;
@@ -564,6 +604,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   }
 
   // ---- And the language server, where the folder has one and its files are the head's ----
+  unlessStopped();
   const answered = new Set<string>();
   const navFor = o.navFor ?? (o.link ? async (lang: ServerLang) => { const got = await lspNav(o.link!, lang); return "nav" in got ? got.nav : null; } : null);
   const atHead = async () => (await git(["rev-parse", "HEAD"]).catch(() => "")).trim() === headSha && !(await git(["status", "--porcelain", "--untracked-files=no"]).catch(() => "?")).trim();
@@ -584,6 +625,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
     // (The server's paths are real ones under its root; the head's are from the repository's top.)
     const inRepo = (nav: Nav, path: string): string | null => { const r = posix.relative(nav.root, path); return r && !r.startsWith("..") && !posix.isAbsolute(r) && tree.has(r) ? r : null; };
     for (const to of targets.values()) {
+      unlessStopped();
       if (Date.now() > until) break;
       const nav = await navOf(to.piece.file);
       if (!nav?.can.references) continue;
@@ -601,6 +643,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
     // Hubs the imports couldn't place: where the server says each such name is defined.
     let asked = 0;
     for (const ask of asks.values()) {
+      unlessStopped();
       if (Date.now() > until || asked >= MAX_ASKS) break;
       if (followsImports(ask.file) && ask.users.size < 2) continue;
       const nav = await navOf(ask.file);
@@ -618,6 +661,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   }
 
   // A piece the server answered for has the server's uses and callers; the rest have the imports'.
+  unlessStopped();
   const uses: Use[] = [];
   for (const [f, by] of [[byServer, "server"], [byImports, "imports"]] as const) {
     for (const u of f.uses.values()) if (answered.has(u.to) === (by === "server")) uses.push({ from: u.from, to: u.to, lines: [...u.lines].sort((a, b) => a - b), by });

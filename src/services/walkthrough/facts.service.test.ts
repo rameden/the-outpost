@@ -120,6 +120,25 @@ test("repeats: two lines in a row added the same in several files are one repeat
   assert.deepEqual(one.lines, [body("")[0], body("")[1], body("")[3], body("")[4]]);
 });
 
+test("repeats: tens of thousands of lines pasted into a few files are one repeat, found in about the time it takes to read them", () => {
+  const pasted = Array.from({ length: 40_000 }, (_, i) => `  const value${i} = compute(${i});`);
+  const big = (file: string, added: string[]): Piece =>
+    ({ id: `${file}#big`, file, name: "big", kind: "function", state: "new", test: false, line: 1, endLine: added.length, added: added.length, removed: 0, edits: [{ id: `${file}#big@1`, line: 1, was: 0, added, removed: [] }] });
+  const began = Date.now();
+  const found = repeatsOf([big("a.ts", pasted), big("b.ts", ["  const first = own(1);", ...pasted, "  const last = own(2);"]), big("c.ts", pasted)]);
+  const took = Date.now() - began;
+  assert.equal(found.length, 1);
+  assert.equal(found[0].lines.length, 40_000);
+  assert.deepEqual([found[0].lines[0], found[0].lines[39_999]], ["const value0 = compute(0);", "const value39999 = compute(39999);"]);
+  assert.deepEqual(found[0].places, [
+    { file: "a.ts", piece: "a.ts#big", edit: "a.ts#big@1", line: 1, count: 40_000 },
+    { file: "b.ts", piece: "b.ts#big", edit: "b.ts#big@1", line: 2, count: 40_000 },
+    { file: "c.ts", piece: "c.ts#big", edit: "c.ts#big@1", line: 1, count: 40_000 },
+  ]);
+  // (A loose bound, there to catch only the old way: every list copied out again for each line, which took over a minute here, where this takes under a second.)
+  assert.ok(took < 10_000, `it took ${took} ms`);
+});
+
 // ---------- A small change, every kind of piece in it ----------
 
 const SHOP_BASE: Files = {
@@ -279,6 +298,44 @@ test("uses follow imports: through an alias, a namespace and a re-export, and ne
   assert.deepEqual(f.callersCut, []);
 });
 
+test("a folder's index file has its callers found where they import the folder by its name, as well as the file by its own", async () => {
+  const save = (body: string) => lines("export function save(name: string) {", `  return ${body};`, "}");
+  const caller = (name: string, from: string) => lines(`import { save } from ${from};`, "", `export function ${name}(name: string) {`, "  return save(name);", "}");
+  const dir = repo({
+    "src/store/index.ts": save("name"),
+    "src/app.ts": caller("run", '"./store"'), "src/deep/job.ts": caller("work", "'../store'"), "src/full.ts": caller("whole", '"./store/index.js"'),
+    // A file whose name only ends as the folder's does, with a save of its own, and what calls that one.
+    "src/restore.ts": save("name"), "src/other.ts": caller("again", '"./restore.js"'),
+  }, { "src/store/index.ts": save("name.trim()") });
+  const f = await changeFacts(dir, "HEAD^", "HEAD");
+  assert.deepEqual(brief(f), { "src/store/index.ts#save": "changed function +1 -1" });
+  assert.deepEqual(callersOf(f), ["src/app.ts#run > src/store/index.ts#save", "src/deep/job.ts#work > src/store/index.ts#save", "src/full.ts#whole > src/store/index.ts#save"]);
+  assert.deepEqual(f.callersCut, []);
+});
+
+test("a file's name is only ever its name to git, never a pattern: square brackets, a star, a leading colon, and one moved from such a name to another", async () => {
+  const was = (...more: string[]) => lines("The first line, as it was.", "The second, as it was.", "The third, as it was.", "And the fourth.", ...more);
+  const names = ["app/[id]/page.md", "app/i/page.md", "app/d/page.md", "notes/star*.md", "notes/starry.md", ":colon.md"];
+  const dir = repo(
+    { ...Object.fromEntries(names.map((n) => [n, was()])), "lib/[old].md": was() },
+    { ...Object.fromEntries(names.map((n) => [n, was(`${n}'s own`)])), "lib/[old].md": null, "lib/[new].md": was("the moved one's own") },
+  );
+  const f = await changeFacts(dir, "HEAD^", "HEAD");
+  assert.deepEqual(f.moved, [{ from: "lib/[old].md", to: "lib/[new].md" }]);
+  // Each file's piece has its own added line and no other file's.
+  assert.deepEqual(Object.fromEntries(f.pieces.map((p) => [p.id, p.edits.map((e) => [e.line, e.added])])),
+    { ...Object.fromEntries(names.map((n) => [n, [[5, [`${n}'s own`]]]])), "lib/[new].md": [[5, ["the moved one's own"]]] });
+  assert.deepEqual([f.files, f.added, f.removed], [7, 7, 0]);
+});
+
+test("a caller in a file whose name git would read as something else is found like any other", async () => {
+  const caller = (name: string) => lines('import { save } from "./store.js";', "", `export function ${name}(name: string) {`, "  return save(name);", "}");
+  const save = (body: string) => lines("export function save(name: string) {", `  return ${body};`, "}");
+  const dir = repo({ "store.ts": save("name"), "app.ts": caller("run"), ":odd.ts": caller("odd"), "pages/[id].ts": lines('import { save } from "../store.js";', "", "export function page(name: string) {", "  return save(name);", "}") }, { "store.ts": save("name.trim()") });
+  const f = await changeFacts(dir, "HEAD^", "HEAD");
+  assert.deepEqual(callersOf(f), [":odd.ts#odd > store.ts#save", "app.ts#run > store.ts#save", "pages/[id].ts#page > store.ts#save"]);
+});
+
 test("a commit git doesn't know is said, and an option is never taken for one", async () => {
   const dir = repo({ "a.ts": "export const a = 1;\n" }, { "a.ts": "export const a = 2;\n" });
   await assert.rejects(changeFacts(dir, "nowhere", "HEAD"), /git doesn't know the commit "nowhere"/);
@@ -302,6 +359,46 @@ test("a file with a secret's name is counted and none of its lines are read: cha
   // What an env file is copied from, and everything else, is read as before.
   assert.deepEqual([piece(f, ".env.example").edits.map((e) => e.added), piece(f, "notes.md").edits.map((e) => e.added)], [[["PORT="]], [["two"]]]);
   assert.equal(f.files, 6);
+});
+
+// A change of many small files that aren't code: `count` notes, each with one line changed.
+const notes = (count: number, mark: string): Files => Object.fromEntries(Array.from({ length: count }, (_, i) => [`notes/n${i}.md`, lines(`# Note ${i}`, `${mark} ${i}`)]));
+
+test("stopped, the facts are given up: asked for with a stop already made, stopped as they begin, and stopped part of the way through", async () => {
+  const dir = repo(notes(120, "as it was"), notes(120, "as it is"));
+  await assert.rejects(changeFacts(dir, "HEAD^", "HEAD", { signal: AbortSignal.abort() }), { name: "AbortError" });
+  const early = new AbortController();
+  const begun = changeFacts(dir, "HEAD^", "HEAD", { signal: early.signal });
+  early.abort();
+  await assert.rejects(begun, { name: "AbortError" });
+  // Part of the way through: a change of this many files asks git hundreds of things, so it's nowhere near done in a few milliseconds.
+  const late = new AbortController();
+  const under = changeFacts(dir, "HEAD^", "HEAD", { signal: late.signal });
+  setTimeout(() => late.abort(), 20);
+  await assert.rejects(under, { name: "AbortError" });
+  // And nothing of a stop is left behind: asked again with no stop, the facts are whole.
+  const f = await changeFacts(dir, "HEAD^", "HEAD", { signal: new AbortController().signal });
+  assert.deepEqual([f.files, f.added, f.removed, f.pieces.length], [120, 120, 120, 120]);
+});
+
+test("a change of many files asks git a few things at a time, never all of them at once, and every file is read as it is", async () => {
+  const dir = repo({ ...notes(60, "as it was"), "notes/old.md": lines("gone") }, { ...notes(60, "as it is"), "notes/old.md": null, "notes/new.md": lines("here") });
+  // A git that writes down how many of it are running, and hands on to the real one.
+  const bin = realpathSync.native(mkdtempSync(join(tmpdir(), "walkfacts-git-"))), going = join(bin, "going"), seen = join(bin, "seen");
+  dirs.push(bin);
+  mkdirSync(going);
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh\nmkdir "${going}/$$"\nls "${going}" | wc -l >> "${seen}"\n"${real}" "$@"\ncode=$?\nrmdir "${going}/$$"\nexit $code\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  const f = await changeFacts(dir, "HEAD^", "HEAD").finally(() => { process.env.PATH = path; });
+  const counts = readFileSync(seen, "utf8").split("\n").filter((l) => l.trim()).map(Number);
+  assert.ok(counts.length > 180, `git was asked ${counts.length} times`);   // (each note as it was and as it is, and its diff)
+  const most = counts.reduce((a, b) => Math.max(a, b), 0);
+  assert.ok(most >= 1 && most <= 8, `${most} gits were running at once`);
+  assert.deepEqual([f.files, f.added, f.removed], [62, 61, 61]);
+  assert.deepEqual(brief(f), { ...Object.fromEntries(Object.keys(notes(60, "")).map((n) => [n, "changed file +1 -1"])), "notes/new.md": "new file +1 -0", "notes/old.md": "removed file +0 -1" });
+  for (let i = 0; i < 60; i++) assert.deepEqual(piece(f, `notes/n${i}.md`).edits, [{ id: `notes/n${i}.md@1`, line: 2, was: 2, added: [`as it is ${i}`], removed: [`as it was ${i}`] }]);
 });
 
 // ---------- With a language server ----------
