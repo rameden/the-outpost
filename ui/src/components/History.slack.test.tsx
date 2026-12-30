@@ -39,14 +39,14 @@ const slack = () => screen.queryByRole("button", { name: "Slack" });
 
 test("until it's known whether Slack is there, the places have no Slack, and the rail asks nothing", () => {
   show();
-  expect(places()).toEqual(["New conversation", "Projects", "", "Tickets", "Activity", "Memory", "All runs"]);
+  expect(places()).toEqual(["New conversation", "Activity", "Projects", "", "Tickets", "Memory", "All runs"]);
   expect(asked.filter((p) => p.startsWith("/api/slack"))).toEqual([]);
 });
 
 test("an outpost with Slack connected has Slack after Tickets; it opens the Slack view and is marked there", async () => {
   const { setView } = show();
   await boxAsks("general");
-  expect(places()).toEqual(["New conversation", "Projects", "", "Tickets", "Slack", "Activity", "Memory", "All runs"]);
+  expect(places()).toEqual(["New conversation", "Activity", "Projects", "", "Tickets", "Slack", "Memory", "All runs"]);
   expect(slack()!.getAttribute("aria-current")).toBeNull();
   fireEvent.click(slack()!);
   expect(setView).toHaveBeenLastCalledWith({ kind: "slack" });

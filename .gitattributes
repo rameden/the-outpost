@@ -1,6 +1,13 @@
-# The tour (docs/index.html) is written by scripts/tour-films.ts from the films in docs/films/, and
-# its tests compare the two byte for byte: keep them LF on every machine.
+# The Tour, the Promo page and the Films page (docs/index.html, docs/landing.html, docs/films.html)
+# are written by scripts/site-build.ts from docs/site/, and its test compares them byte for byte with
+# what the source builds: keep them, and the films they frame, LF on every machine.
 docs/**/*.html text eol=lf
+
+# Those three are written whole by the build: a pull request shows that they changed, and the
+# change itself is in docs/site/.
+docs/index.html linguist-generated
+docs/landing.html linguist-generated
+docs/films.html linguist-generated
 
 # The Parts Catalog's site is written whole by scripts/parts-site.ts: a pull request shows that it
 # changed, not 1.6 MB of it.

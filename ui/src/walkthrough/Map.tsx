@@ -8,8 +8,10 @@
 // lines and what they reach: that is done by class on what's already drawn, with nothing drawn
 // again, so it keeps up with the pointer. Arriving at a stop sends a small light along each lit
 // line, from what's used to what uses it, unless you've asked your system for less motion.
+// Narration (voice.ts) lights the stars a voice is naming the same way, by class and with nothing
+// drawn again: `naming` is the handle it's given.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
 import { cx } from "../utils/format.ts";
 import { motionOK } from "../utils/motion.ts";
 import { PAGE, pageMap, starTitle, type PageStar, type Sky } from "./layout.ts";
@@ -46,8 +48,11 @@ const said = (s: PageStar) => starTitle(s).replace(/\s*\n\s*/g, " · ").replace(
 
 // sky: the stars and lines (layout.ts: skyOf). titles: the stops', in order. stop: the one you're
 // at. pick: the star whose piece the panel shows. arrived: counts up each time a stop is arrived at.
-export function SkyMap({ sky, titles, stop, pick, arrived, onStop, onPick }: {
+// naming: filled with the map's own name(stars), which lights those stars (by id) as being named
+// aloud in place of the last ones, and none for an empty list.
+export function SkyMap({ sky, titles, stop, pick, arrived, naming, onStop, onPick }: {
   sky: Sky; titles: readonly string[]; stop: number; pick: string | null; arrived: number;
+  naming?: MutableRefObject<((stars: readonly string[]) => void) | null>;
   onStop: (stop: number) => void; onPick: (star: string | null) => void;
 }) {
   const [scroll, box] = useBox();
@@ -75,6 +80,9 @@ export function SkyMap({ sky, titles, stop, pick, arrived, onStop, onPick }: {
   const litStar = (s: PageStar) => (picked ? near.has(s.id) : s.stop === stop);
   const ends = (e: { from: string; to: string }) => (picked ? e.from === picked.id || e.to === picked.id : at.get(e.from)!.stop === stop || at.get(e.to)!.stop === stop);
 
+  // What a voice is naming (below), and what the readout says of it while nothing is pointed at.
+  const named = useRef<readonly string[]>([]);
+  const namedNow = () => { const star = at.get(named.current.at(-1) ?? ""); return star ? said(star) : HINT; };
   // Pointing: only that star's lines and what they reach, by class. hot is what's pointed at, kept
   // so the classes can be put back when React has drawn over them (a move to another stop).
   // byKeys: it was the keyboard's focus that pointed, which stays on a star when the arrows move on.
@@ -86,7 +94,7 @@ export function SkyMap({ sky, titles, stop, pick, arrived, onStop, onPick }: {
     root.classList.toggle("is-pointing", !!id);
     for (const el of root.querySelectorAll(".is-on")) el.classList.remove("is-on");
     const star = id ? at.get(id) : undefined;
-    if (readout.current) readout.current.textContent = star ? said(star) : HINT;
+    if (readout.current) readout.current.textContent = star ? said(star) : namedNow();
     if (!id) return;
     const keep = new Set([id]), repeats = new Set<string>();
     for (const el of root.querySelectorAll<SVGPathElement>("[data-a]")) {
@@ -101,6 +109,22 @@ export function SkyMap({ sky, titles, stop, pick, arrived, onStop, onPick }: {
     }
     for (const el of root.querySelectorAll<SVGGElement>("[data-id]")) if (keep.has(el.dataset.id!)) el.classList.add("is-on");
   };
+  // Naming: the stars a voice is saying the names of, lit by class as pointing is. named is what's
+  // lit, kept so the class can be put back when React has drawn over it. The readout says the
+  // latest one named, unless you're pointing at a star yourself.
+  const name = (ids: readonly string[]) => {
+    named.current = ids;
+    const root = svg.current;
+    if (!root) return;
+    for (const el of root.querySelectorAll<SVGGElement>("[data-id]")) el.classList.toggle("is-named", ids.includes(el.dataset.id!));
+    if (readout.current && !hot.current) readout.current.textContent = namedNow();
+  };
+  useLayoutEffect(() => {
+    if (!naming) return;
+    naming.current = (ids) => name(ids);
+    return () => { naming.current = null; };
+  });
+  useLayoutEffect(() => { if (named.current.length) name(named.current); });
   // At another stop it's that stop that's shown, not the star the keyboard was left on. (A pointer still over a star keeps it.)
   useLayoutEffect(() => { if (byKeys.current) point(null); }, [stop]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { if (hot.current) point(at.has(hot.current) ? hot.current : null, byKeys.current); });
