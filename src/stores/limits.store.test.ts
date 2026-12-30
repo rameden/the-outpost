@@ -111,6 +111,8 @@ test("Fable's limit, met in a run, is the one the plan's figures name: said as t
   assert.match(L.pauseMessage(until, FABLE), /^Your Claude plan's weekly Fable limit is used up\./);
   L.noteUsage([{ type: "model:Fable", utilization: 1, resetsAt: until }]);
   assert.equal(L.pausedUntil(NOW, FABLE), until, "still full");
+  L.noteUsage([{ type: "model:Fable", utilization: 0.97, resetsAt: until }], NOW - HOUR);
+  assert.equal(L.pausedUntil(NOW, FABLE), until, "figures from before the refusal don't lift it");
   L.noteUsage([{ type: "model:Fable", utilization: 0.02, resetsAt: until + 7 * DAY }]);
   assert.equal(L.pausedUntil(NOW, FABLE), null);
 });

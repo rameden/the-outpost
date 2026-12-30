@@ -193,6 +193,7 @@ export function noteUsage(windows: UsageWindow[], now = Date.now()) {
     const limits = { ...s.limits };
     for (const w of windows) {
       const before = limits[w.type];
+      if (before?.status === "rejected" && before.seen > now) continue; // refused since these were read
       const u = Math.max(0, Math.min(1, w.utilization));
       const status: PlanLimit["status"] = before?.status === "rejected" && u >= 1 ? "rejected" : u >= 0.8 ? "allowed_warning" : "allowed";
       limits[w.type] = { type: w.type, status, utilization: u, resetsAt: w.resetsAt ?? before?.resetsAt, seen: now, measured: now };
