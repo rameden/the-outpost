@@ -73,7 +73,7 @@ const ONLY: Record<PageId, { css: string[]; js: string[] }> = {
 //                is read, so it counts; its alt text and a film's description are said in place of
 //                the picture, and don't.
 //                The Tour's was 2,500, set when five of its chapters were outlines. Raised to 2,750
-//                on 12/30/2026, when chapters 5 to 9 and the FAQ were written (2,706). Trimmed
+//                on 12/30/2026, when chapters 5 to 9 and the FAQ were written (2,694). Trimmed
 //                first: every new stop was cut toward 60 words (the 22 stops average 66), no
 //                lede repeats its stops, and chapters 1, 3 and 4 gave back 83. What the 250
 //                bought is the two things the page has that aren't stops: the FAQ's five answers

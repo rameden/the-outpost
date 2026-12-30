@@ -96,9 +96,9 @@ async function opened(page: Page, rows: string[]) {
   await wait(400);
   await page.eval(`(${SETROW(rows[0])}.scrollIntoView({ block: "start" }), document.activeElement instanceof HTMLElement && document.activeElement.blur(), 1)`);
 }
-// Where the film stands for its still, in its own seconds: between two captions, with the sun
-// and the crew on their orbits and nothing written under them.
-const FILM_AT = 22.9;
+// Where the film stands for its still, in its own seconds: between two captions, so nothing is
+// written under the page's Play button, with the trail through all six planets and the phone coming up.
+const FILM_AT = 63;
 // A film's still: the film's own page, framed as the Tour frames it, stood at one moment (in the
 // film's own seconds) with its transport bar put away, on the side the picture is for.
 const still = (file: string, at: number): Shot => ({

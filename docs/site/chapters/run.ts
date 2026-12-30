@@ -44,6 +44,6 @@ export const run: Chapter = {
   },
   film: {
     ...WHOLE_SKY,
-    line: "The same loop on film, once round an outpost. In it, whoever takes the hardest part goes by an older name.",
+    line: "The same loop on film, once round an outpost.",
   },
 };

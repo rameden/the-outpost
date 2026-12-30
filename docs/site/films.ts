@@ -17,7 +17,7 @@ export const WHOLE_SKY: Facts = {
   title: "The whole sky",
   length: "1:26",
   still: { shot: "whole-sky" },
-  said: "An animated film of Outpost, a minute and a half long. It opens on the star chart: three outposts as planets round a sun, each with its own {crew}, memory and keys. One is picked. Its planner is a sun on topographic ground, and the {crew} are planets on contour-line orbits round it. A request falls into the sun as a star and becomes a plan. Each piece of work leaves as a comet for its planet, and a pilot flies in for the hardest part. The steps join into a trail, and you approve the push from your phone. What was learned rises and settles as stars, and the night shift drafts while the outpost sleeps.",
+  said: "An animated film of Outpost, a minute and a half long. It opens on the star chart: three outposts as planets round a sun, each with its own {crew}, memory and keys. One is picked. Its planner is a sun on topographic ground, and the {crew} are planets on contour-line orbits round it. A request falls into the sun as a star and becomes a plan. Each piece of work leaves as a comet for its planet, and one more of the {crew} comes in from beyond the outer orbit for the hardest part, a knot its wand takes apart. The steps join into a trail, and you approve the push from your phone. What was learned rises and settles as stars, and the night shift drafts while the outpost sleeps.",
 };
 
 export const CONSTELLATION: Facts = {

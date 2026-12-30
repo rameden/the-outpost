@@ -1184,7 +1184,7 @@ footer .outpost-sub { font-size: 10px; }
     </div>
     <div class="film" id="film-whole" role="tabpanel" aria-labelledby="film-tab-whole" hidden>
       <div class="film-stage">This film is drawn by the page itself, and needs a newer browser than this one.</div>
-      <p class="film-note">All of Outpost in one loop. It opens on the star chart, where each outpost keeps its own <span data-word='crew'>crew</span>, memory and keys. Then a request comes in and goes round the <span data-word='crew'>crew</span> as comets, the <span data-crew='5'>Test Pilot</span> flies in for the hardest part, the work becomes a trail you approve from your phone, what was learned settles as stars, and the night shift drafts while the outpost is idle. It loops. Click the stage to pause.</p>
+      <p class="film-note">All of Outpost in one loop. It opens on the star chart, where each outpost keeps its own <span data-word='crew'>crew</span>, memory and keys. Then a request comes in and goes round the <span data-word='crew'>crew</span> as comets, the <span data-crew='5'>Test Pilot</span> comes in for the hardest part, the work becomes a trail you approve from your phone, what was learned settles as stars, and the night shift drafts while the outpost is idle. It loops. Click the stage to pause.</p>
     </div>
     <div class="film" id="film-ticket" role="tabpanel" aria-labelledby="film-tab-ticket" hidden>
       <div class="film-stage">This film is drawn by the page itself, and needs a newer browser than this one.</div>
@@ -1944,7 +1944,7 @@ h1 { margin: 0; font: 400 clamp(28px, 4vw, 40px)/1.1 var(--display); }
 </style></template>
 <template id="film-whole-stage">
   <div class="stage" id="frame">
-    <svg id="stage" viewBox="0 0 1280 720" role="img" aria-label="An animated film about Outpost. It opens on the star chart: three outposts, Work, Home and a new one, planets going round a sun, each with its own crew, memory and keys. One is picked. The Quartermaster is a sun on topographic ground, and the crew are planets on contour-line orbits: Scout, Scribe, Artificer, Warden and Surveyor. A request becomes four quests; Scout, Scribe, Artificer and Warden each do their part, and the Test Pilot takes the hardest; the steps join into a trail, and you approve the push from your phone; what was learned becomes stars; and the night shift drafts while the outpost sleeps."></svg>
+    <svg id="stage" viewBox="0 0 1280 720" role="img" aria-label="An animated film about Outpost. It opens on the star chart: three outposts, Work, Home and a new one, planets going round a sun, each with its own crew, memory and keys. One is picked. The Quartermaster is a sun on topographic ground, and the crew are planets on contour-line orbits: Scout, Scribe, Artificer, Warden and Surveyor. A request becomes four quests; Scout, Scribe, Artificer and Warden each do their part, and the Wizard takes the hardest; the steps join into a trail, and you approve the push from your phone; what was learned becomes stars; and the night shift drafts while the outpost sleeps."></svg>
   </div>
   <div class="controls">
     <button type="button" id="play">Pause</button>
@@ -3211,7 +3211,7 @@ const GLYPH = {
   scout: '<path d="M7 3.5 C16.5 6.5 16.5 17.5 7 20.5"/><path d="M7 3.5 V20.5"/><path d="M2.5 12 H20.5 M17.5 9 L20.5 12 L17.5 15"/>',
   art: '<g transform="rotate(40 12 12)"><rect x="5.5" y="3.5" width="13" height="6.5" rx="1.5"/><path d="M12 10 V21.5"/></g>',
   scribe: '<path d="M20 4 C12 4.5 7 9 6 17 C13.5 16.5 19 12 20 4 Z"/><path d="M3.8 20.2 L13 11"/>',
-  wiz: '<path d="M20.5 3.5 L3.5 10.5 L10.5 13.5 L13.5 20.5 Z"/><path d="M10.5 13.5 L20.5 3.5"/>',
+  wiz: '<path d="M4 20 L14.5 9.5"/><path d="M17.5 3 V8 M15 5.5 H20"/><path d="M19.5 11.5 V13.5 M18.5 12.5 H20.5"/>',
   warden: '<path d="M12 3 L19.5 6 V11.5 C19.5 16.2 16.4 19.4 12 21 C7.6 19.4 4.5 16.2 4.5 11.5 V6 Z"/><path d="M8.8 11.9 L11.2 14.3 L15.4 9.9"/>',
   surveyor: '<path d="M2.8 2.4 V21.4 H21.8 Z"/><path d="M7 12 V17.2 H12.2 Z"/>',
 };
@@ -3222,14 +3222,14 @@ const CREW = [
   { id: 'scribe', name: `${TP.name('scribe')}`, cls: 'c-scribe', R: 172, start: -30, period: 200, ph: 2.1, r0: 57 },
   { id: 'art', name: `${TP.name('art')}`, cls: 'c-art', R: 236, start: 70, period: 260, ph: 3.7, r0: 81 },
   { id: 'warden', name: `${TP.name('warden')}`, cls: 'c-warden', R: 300, start: 160, period: 330, ph: 5.0, r0: 95 },
-  // The Test Pilot: on call for the hardest part. It arrives mid-film from beyond the outer orbit.
+  // The Wizard: on call for the hardest part. It arrives mid-film from beyond the outer orbit.
   { id: 'wiz', name: `${TP.name('pilot')}`, cls: 'c-wiz', R: 350, start: -12.6, period: 420, ph: 5.667, r0: 110 },
   // The Surveyor: sizes up code as it stands. It comes up with the first four, furthest out, and has no step in this job:
   // not every job needs everyone. Its name sits on the far side of it from the sun, clear of the stars that settle there later.
   { id: 'surveyor', name: `${TP.name('surveyor')}`, cls: 'c-surveyor', R: 414, start: 173, period: 720, ph: 6.52, r0: 122, up: 4, idle: true, side: -1 },
 ];
 const WZ = 4;
-const ORDER = [0, 1, 2, WZ, 3];                  // the order the steps happen in: Scout, Scribe, Artificer, Test Pilot, Warden
+const ORDER = [0, 1, 2, WZ, 3];                  // the order the steps happen in: Scout, Scribe, Artificer, Wizard, Warden
 const OW = .045;
 const KNOTS = [[0, 0], [112, .6], [172, 2.1], [236, 3.7], [300, 5.0], [480, 7.4]];
 const phaseAt = R => { for (let k = 1; k < KNOTS.length; k++) if (R <= KNOTS[k][0]) { const [r0, p0] = KNOTS[k - 1], [r1, p1] = KNOTS[k]; return lerp(p0, p1, (R - r0) / (r1 - r0)); } return KNOTS[KNOTS.length - 1][1]; };
@@ -3317,7 +3317,7 @@ const oldEls = OLD.map(([x, y]) => el('circle', { class: 'star', cx: x, cy: y, r
 // Orbits: drawn full size, scaled down to the mark's radii while the mark opens.
 const gOrbits = el('g', {}, gWorld);
 const orbitEls = CREW.map(c => el('path', { class: 'sorbit', d: dOf(ringPts(SUN.x, SUN.y, c.R, c.ph, 220), true) }, gOrbits));
-// The Test Pilot's orbit draws itself from where it arrives.
+// The Wizard's orbit draws itself from where it arrives.
 orbitEls[WZ].setAttribute('d', (() => { const c = CREW[WZ], a0 = 20 * DEG, p = []; for (let k = 0; k <= 240; k++) { const a = a0 + k / 240 * TAU, r = shapeR(c.R, c.ph, a); p.push([SUN.x + r * Math.cos(a), SUN.y + r * Math.sin(a)]); } return dOf(p, false); })());
 drawable(orbitEls[WZ]);
 const ptrails = CREW.map(c => el('path', { class: 'ptrail ' + c.cls, d: 'M0 0' }, gOrbits));
@@ -3498,7 +3498,7 @@ const VIG = [];
   } });
 })();
 
-// Test Pilot: a knot of crossed contour lines, taken apart into clean rings as its plane flies round.
+// Wizard: a knot of crossed contour lines, taken apart into clean rings as its wand goes round, tip first, leaving sparks.
 (() => {
   const g = el('g', { class: 'c-wiz' }, gWorld), CX = 52, CY = 0, N = 84;
   const loops = [0, 1, 2, 3, 4].map(k => {
@@ -3509,27 +3509,27 @@ const VIG = [];
   });
   const tailEl = el('path', { class: 'tone-s', 'stroke-width': .55, opacity: .6, d: 'M0 0' }, g);
   const SPK = [0, 1, 2, 3, 4, 5].map(k => { const n = el('path', { class: 'tone-f', d: 'M0 -2.2 L.5 -.5 L2.2 0 L.5 .5 L0 2.2 L-.5 .5 L-2.2 0 L-.5 -.5 Z' }, g); return { n, u: .1 + k * .15 }; });
-  const plane = el('g', { class: 'glyph toned' }, g); plane.innerHTML = GLYPH.wiz;
-  plane.querySelectorAll('*').forEach(n => { n.style.strokeWidth = '2.2'; });
+  const wand = el('g', { class: 'glyph toned' }, g); wand.innerHTML = GLYPH.wiz;
+  wand.querySelectorAll('*').forEach(n => { n.style.strokeWidth = '2.2'; });
   const before = el('text', { class: 'm f-text halo', 'font-size': 3.6, 'stroke-width': 1.1, x: CX, y: CY - 32, 'text-anchor': 'middle' }, g); before.textContent = 'two searches racing';
   const after = el('text', { class: 'm f-text halo', 'font-size': 3.6, 'stroke-width': 1.1, x: CX, y: CY - 32, 'text-anchor': 'middle' }, g); after.textContent = 'in order, every time';
   const stamp = el('g', {}, g);
   el('rect', { class: 'tone-f', x: -23, y: -4.2, width: 46, height: 8.4, rx: 4.2 }, stamp);
   const st = el('text', { class: 'm f-ink', 'font-size': 3.4, y: 1.2, 'text-anchor': 'middle' }, stamp); st.textContent = 'untangled · 2 files';
-  const planeAt = u => { const a = lerp(-400, -40, u) * DEG, r = 32; return [CX + r * Math.cos(a), CY + r * Math.sin(a) * .9]; };
+  const wandAt = u => { const a = lerp(-400, -40, u) * DEG, r = 32; return [CX + r * Math.cos(a), CY + r * Math.sin(a) * .9]; };
   VIG.push({ i: WZ, a: 39.5, b: 44.4, g, update(t) {
     loops.forEach((l, k) => {
       drawTo(l.path, ease.out(prog(t, 39.7 + k * .12, 40.6 + k * .12)));
       const u = ease.inOut(prog(t, l.s, l.s + .9));
       l.path.setAttribute('d', u <= 0 ? dOf(l.from, true, f2) : dOf(l.from.map((p, j) => [lerp(p[0], l.to[j][0], u), lerp(p[1], l.to[j][1], u)]), true, f2));
     });
-    const wu = ease.inOut(prog(t, 40.9, 43.2)), [wx, wy] = planeAt(wu);
-    const [hx, hy] = planeAt(wu + .004), head = Math.atan2(hy - wy, hx - wx) / DEG + 45;   // nose along the way it flies
-    plane.setAttribute('transform', `translate(${f2(wx)} ${f2(wy)}) rotate(${f1(head)}) scale(.62) translate(-12 -12)`);
-    O(plane, win(t, 40.7, 43.6, .3, .4));
-    const pts = []; for (let k = 0; k < 12; k++) { const v = wu - k * .012; if (v < 0) break; pts.push(planeAt(v)); }
+    const wu = ease.inOut(prog(t, 40.9, 43.2)), [wx, wy] = wandAt(wu);
+    const [hx, hy] = wandAt(wu + .004), head = Math.atan2(hy - wy, hx - wx) / DEG + 45;   // its tip along the way it goes
+    wand.setAttribute('transform', `translate(${f2(wx)} ${f2(wy)}) rotate(${f1(head)}) scale(.62) translate(-12 -12)`);
+    O(wand, win(t, 40.7, 43.6, .3, .4));
+    const pts = []; for (let k = 0; k < 12; k++) { const v = wu - k * .012; if (v < 0) break; pts.push(wandAt(v)); }
     tailEl.setAttribute('d', pts.length > 1 ? dOf(pts, false, f2) : 'M0 0'); O(tailEl, wu > 0 && wu < 1 ? .6 : 0);
-    SPK.forEach(p => { const v = (wu - p.u) / .16; if (v > 0 && v < 1) { const [x, y] = planeAt(p.u); p.n.setAttribute('transform', `translate(${f2(x)} ${f2(y)}) scale(${f2(Math.sin(Math.PI * v) * 1.2)})`); O(p.n, 1 - v * .5); } else O(p.n, 0); });
+    SPK.forEach(p => { const v = (wu - p.u) / .16; if (v > 0 && v < 1) { const [x, y] = wandAt(p.u); p.n.setAttribute('transform', `translate(${f2(x)} ${f2(y)}) scale(${f2(Math.sin(Math.PI * v) * 1.2)})`); O(p.n, 1 - v * .5); } else O(p.n, 0); });
     O(before, win(t, 40.1, 42.0, .4, .4)); O(after, prog(t, 42.9, 43.3));
     const sv = prog(t, 43.2, 43.5); O(stamp, sv); stamp.setAttribute('transform', `translate(${CX} ${CY + 34}) scale(${f2(lerp(1.25, 1, ease.out(sv)))})`);
   } });
@@ -3840,7 +3840,7 @@ function renderMain(t) {
   CREW.forEach((c, i) => {
     if (c.idle) { O(outC[i].g, 0); O(homeC[i].g, 0); return; }   // no quest goes out to it, and no report comes home
     const a = i === 3 ? 43.5 : 19.5 + i * 5, o = ORDER.indexOf(i);
-    if (i === WZ) comet(outC[i], 36.6, 38.3, { x: 1380, y: 860 }, pos[i], -.18, t, .03, 15);   // the Test Pilot arrives from outside
+    if (i === WZ) comet(outC[i], 36.6, 38.3, { x: 1380, y: 860 }, pos[i], -.18, t, .03, 15);   // the Wizard arrives from outside
     else comet(outC[i], a, a + 1.5, sp, pos[i], .22, t);
     comet(homeC[i], 49.7 + o * .3, 51.4 + o * .3, pos[i], sp, -.2, t);
   });
