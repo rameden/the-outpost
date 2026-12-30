@@ -133,10 +133,10 @@ export function SlackPost({ conversation, thread, from = "", threads: had = [], 
         </>}>
         <div className="slack-post">
           {stuck && (
-            <Banner tone="wait" live={false} title={byHand ? "Nothing from this conversation is posted from here" : "A reply can't be posted from here yet"}>{stuck.why}</Banner>
+            <Banner tone="wait" live={false} title={byHand ? "Nothing from this conversation is posted from here." : "A reply can't be posted from here yet."}>{stuck.why}</Banner>
           )}
-          {can && !stuck && !can.post.ok && <Banner tone="wait" live={false} title="It can be saved as a draft, not posted">{can.post.why}</Banner>}
-          {can && !stuck && !can.draft.ok && <Banner tone="info" live={false} title="It can be posted, not saved as a draft">{can.draft.why}</Banner>}
+          {can && !stuck && !can.post.ok && <Banner tone="wait" live={false} title="It can be saved as a draft, not posted.">{can.post.why}</Banner>}
+          {can && !stuck && !can.draft.ok && <Banner tone="info" live={false} title="It can be posted, not saved as a draft.">{can.draft.why}</Banner>}
           {threads.length > 1 && (
             <Field label="Thread">
               <Select value={picked} disabled={!!busy} onChange={(e) => setPicked(e.target.value)}>

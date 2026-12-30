@@ -1,7 +1,7 @@
 // The middle of the page while it shows a conversation (or a new one, or All runs): its heading with
 // what it belongs to, where its branch stands, and its thread (or its figures, on Status).
 
-import { Suspense, useCallback, useState } from "react";
+import { Suspense, useCallback, useRef, useState } from "react";
 import { Button, Segmented, Tag } from "../parts/parts.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import type { Past, View } from "../feed/conversation.ts";
@@ -51,11 +51,12 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
   // A reply being posted to a linked Slack thread: from a chip's menu (its thread, no text yet) or
   // from under an answer (that answer, and the dialog picks the thread when there are several).
   // posted: counts the replies posted, so the chips read their links afresh.
-  const [posting, setPosting] = useState<{ conversation: string; text: string; thread?: SlackLinked } | null>(null);
+  const [posting, setPosting] = useState<{ conversation: string; text: string; thread?: SlackLinked; n: number } | null>(null);
+  const opened = useRef(0); // each opening is a dialog of its own, so one opened while the last one's notice still shows starts clean
   const [posted, setPosted] = useState(0);
   const convId = conversation?.id, hasSlack = !!conversation?.slack?.length;
-  const postAnswer = useCallback((text: string) => { if (convId) setPosting({ conversation: convId, text }); }, [convId]);
-  const postTo = useCallback((thread: SlackLinked) => { if (convId) setPosting({ conversation: convId, text: "", thread }); }, [convId]);
+  const postAnswer = useCallback((text: string) => { if (convId) setPosting({ conversation: convId, text, n: ++opened.current }); }, [convId]);
+  const postTo = useCallback((thread: SlackLinked) => { if (convId) setPosting({ conversation: convId, text: "", thread, n: ++opened.current }); }, [convId]);
   const afterPost = useCallback(() => setPosted((n) => n + 1), []);
   const donePosting = useCallback(() => setPosting(null), []);
   // The ticket it's working on in Jira or Linear, if it was started from one.
@@ -120,7 +121,7 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
       </SlackPost.Provider>}
       {posting && posting.conversation === convId && (
         <Suspense fallback={null}>
-          <SlackPostDialog key={`${posting.thread?.ts ?? ""} ${posting.text.length}`} conversation={posting.conversation} thread={posting.thread} from={posting.text}
+          <SlackPostDialog key={posting.n} conversation={posting.conversation} thread={posting.thread} from={posting.text}
             threads={conversation?.slack} onPosted={afterPost} onClose={donePosting} />
         </Suspense>
       )}

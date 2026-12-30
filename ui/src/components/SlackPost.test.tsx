@@ -147,7 +147,7 @@ test("while posting isn't possible the dialog says why and both buttons are off;
   const held = "This project is confidential and doesn't use slack, so nothing from this conversation is posted to Slack from here. To post it, copy the text and post it in Slack yourself.";
   can = { post: { ok: false, lacks: "project", why: held }, draft: { ok: false, lacks: "project", why: held } };
   show({ from: "By hand, then." });
-  expect((await screen.findByText(held)).closest(".pc-banner")!.textContent).toContain("Nothing from this conversation is posted from here");
+  expect((await screen.findByText(held)).closest(".pc-banner")!.textContent).toContain("Nothing from this conversation is posted from here.");
   expect([button("Post").disabled, button("Save as a draft in Slack").disabled]).toEqual([true, true]);
   expect(button("Copy the text")).toBeTruthy();
   expect(to("/api/slack/post").concat(to("/api/slack/draft"))).toEqual([]);
@@ -159,7 +159,7 @@ test("only the draft tool is missing: Post still works, and the draft button say
   await waitFor(() => expect(button("Post").disabled).toBe(false));
   expect(button("Save as a draft in Slack").disabled).toBe(true);
   expect(button("Save as a draft in Slack").title).toBe("Slack's server isn't offering slack_send_message_draft to your sign-in.");
-  expect(screen.getByText("It can be posted, not saved as a draft")).toBeTruthy();
+  expect(screen.getByText("It can be posted, not saved as a draft.")).toBeTruthy();
 });
 
 test("with several linked threads the dialog picks which: the chip's own when opened from one, and the reply goes to the one picked", async () => {
