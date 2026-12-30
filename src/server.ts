@@ -23,6 +23,7 @@ import { rl } from "./tools/tools.tool.js";
 import { CREW, activePack } from "./services/crew/crew.service.js";
 import { say, w as word } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
 import { startPrWatch } from "./services/projects/pulls.service.js";
+import { startCheckWatch } from "./services/projects/checkwatch.service.js";
 import { addressOf } from "./services/outposts/access.service.js";
 import { startPhoneBridge } from "./services/integrations/phone.service.js";
 import { startHandOvers } from "./services/outposts/handover.service.js";
@@ -125,6 +126,8 @@ function startCamp() {
   startPhoneBridge(answerAsk);
 
   startPrWatch();
+  // The checks a conversation asked to be told about, watched after its run has ended.
+  startCheckWatch();
   if (keepsReleaseNotes()) startReleaseNotes(); // release notes from the merged pull requests, every 48 hours (releases.service.ts), kept by Tosche Station alone: the star chart shows them
 }
 

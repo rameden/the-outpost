@@ -58,9 +58,9 @@ const whyNot = (err: any, program: string, signal?: AbortSignal): Ran => {
   if (signal?.aborted) return { ok: false, out: `Not run: the ${w("expedition")} was stopped.` };
   return { ok: false, out: `Couldn't read it: ${String(err?.stderr || err?.message).trim().slice(0, 600)}`, ...(mayHaveActed(err) ? { unsure: true } : {}) };
 };
-const runGh = (args: string[], dir: string, signal?: AbortSignal, input?: string): Promise<Ran> =>
+export const runGh = (args: string[], dir: string, signal?: AbortSignal, input?: string): Promise<Ran> =>
   gh(args, { cwd: dir, timeout: TIMEOUT_MS, maxBuffer: MAX_BYTES, signal, input }).then((out) => ({ ok: true, out }), (err) => whyNot(err, "The GitHub CLI (gh)", signal));
-const gitRemotes = (dir: string, signal?: AbortSignal): Promise<Ran> => new Promise((done) => {
+export const gitRemotes = (dir: string, signal?: AbortSignal): Promise<Ran> => new Promise((done) => {
   execFile("git", ["-C", dir, "remote", "-v"], { cwd: dir, timeout: TIMEOUT_MS, maxBuffer: MAX_BYTES, signal, encoding: "utf8", env: gitSafeEnv() },
     (err, stdout, stderr) => done(err ? whyNot(Object.assign(err, { stderr }), "git", signal) : { ok: true, out: stdout }));
 });

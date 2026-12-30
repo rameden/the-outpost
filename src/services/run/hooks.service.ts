@@ -101,7 +101,7 @@ const SAID_MAX = 4_000; // what one hook's output may add to a tool's result
 // The tools that edit a file, by the input that names it.
 const EDIT_TOOLS = new Set(["write_file", "edit_file"]);
 // Tools that only look: after any other but an edit, a folder's files may have come or gone.
-const LOOK_TOOLS = new Set(["read_file", "list_dir", "glob", "grep", "outline", "symbols", "find_references", "diagnostics", "pull_request", "process_list"]);
+const LOOK_TOOLS = new Set(["read_file", "list_dir", "glob", "grep", "outline", "symbols", "find_references", "diagnostics", "pull_request", "watch_checks", "process_list"]);
 
 // What is kept of a list of hooks sent in: known events, one-line commands, a matcher that is a
 // regular expression, a timeout within reason. At most sixteen. events: the ones allowed here (a
@@ -302,7 +302,7 @@ const PLACES: Record<string, Record<string, Place>> = {
   list_dir: { path: "path" }, grep: { path: "path" }, glob: { pattern: "pattern" }, generate_image: { path: "path" },
   outline: { path: "path" }, symbols: { path: "path" }, find_references: { path: "path" }, diagnostics: { path: "path" },
   bash: { cwd: "path", command: "command" },
-  git: { in: "path" }, pull_request: PR, post_review: PR, describe_pull_request: PR,
+  git: { in: "path" }, pull_request: PR, post_review: PR, describe_pull_request: PR, watch_checks: PR,
   process_output: PROCESS, process_input: PROCESS, process_wait: PROCESS, process_stop: PROCESS,
 };
 

@@ -3,12 +3,12 @@
 // Nodes, so the tree goes as deep as the quests do. That's why the run's card and the quest's block
 // are in this file too: each draws the other, and in files of their own they'd import in a circle.
 
-import { memo, useCallback, useContext, useState, type ReactNode } from "react";
-import { errorText, refused, statusOf } from "../services/api.service.ts";
+import { memo, Suspense, useCallback, useContext, useState, type ReactNode } from "react";
+import { errorText, statusOf } from "../services/api.service.ts";
 import { CAMP_SAYS, sendOnce } from "../services/sendonce.service.ts";
 import { say } from "../services/bus.service.ts";
 import { AttachmentChip } from "../components/AttachmentChip.tsx";
-import { autoName, clock, crewName, cx, handlesNow, leadName, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
+import { autoName, clock, cx, handlesNow, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { Markdown } from "../components/Markdown.tsx";
@@ -22,6 +22,7 @@ import { Changes } from "./Changes.tsx";
 import { WorkspaceBox } from "./Workspaces.tsx";
 import { AsideButton } from "./Aside.tsx";
 import { AskOnSide, SideNotes } from "./Side.tsx";
+import { NextStepButton } from "./NextStepButton.tsx";
 import { WalkButton, WalkCards } from "../walkthrough/InFeed.tsx";
 import { ForkButton } from "./Fork.tsx";
 import { PlanList } from "./PlanList.tsx";
@@ -34,11 +35,14 @@ import { useEditAsk } from "./hooks/useEditAsk.tsx";
 import { SlackPost } from "./context/SlackPost.tsx";
 import { useFeedback } from "./hooks/useFeedback.tsx";
 import { useEvalForm } from "./hooks/useEvalForm.tsx";
-import type { ExpNode, FeedNode, NextStepOffer, QuestNode, QuestTree } from "./reducer.ts";
+import type { ExpNode, FeedNode, QuestNode, QuestTree } from "./reducer.ts";
 import { ChoicesCard } from "./ChoicesCard.tsx";
 import { Log } from "./log/Log.tsx";
 import { crewOf, said } from "./said.tsx";
 import { LogRow } from "./log/LogRow.tsx";
+import { lazyView } from "../services/build.service.ts";
+
+const CheckRows = lazyView(() => import("./Checks.tsx").then((m) => ({ default: m.CheckRows })));
 
 export type OnReply = (expId: string, task: string) => void;
 
@@ -168,34 +172,6 @@ const took = (s: number) => s < 90 ? `${s}s` : `${Math.round(s / 60)} min`;
 
 // While an expedition runs, its Stop is the message box's button. A run whose Stop isn't there (one
 // in All runs, or an earlier run still going beside the newest) gets a small one under its corner.
-// The next step the reply offered, sent with one press: straight to whoever it's for, briefed as
-// it was written, with no turn of the lead's to read the yes first (nextstep.service.ts). Gone once
-// sent, or once the conversation has moved on (the server says so if the page hadn't caught up).
-// passedOn: the offer is a crew member's you wrote to yourself, who said the request was a
-// teammate's: the button puts the same request to that teammate, in this conversation.
-function NextStepButton({ next, passedOn }: { next: NextStepOffer; passedOn?: boolean }) {
-  const [state, setState] = useState<"idle" | "sending" | "gone">("idle");
-  if (state === "gone") return null;
-  async function send() {
-    setState("sending");
-    try { await sendOnce("/api/send", { next: next.id }, CAMP_SAYS); setState("gone"); }
-    catch (e) {
-      // Only the camp's refusal says it's gone (it was sent already, or the conversation has moved
-      // on). With no answer it may not have been taken: the button stays, and pressing it again is
-      // the same attempt, so it isn't sent twice.
-      setState(refused(e) ? "gone" : "idle");
-      complain(errorText(e));
-    }
-  }
-  return (
-    <Button small variant="primary" disabled={state === "sending"} onClick={send}
-      title={passedOn ? `Send the same request to ${crewName(next.who)}, who steps into this conversation to answer it`
-        : `Send this to ${crewName(next.who)} as offered, without another turn of the ${leadName()}'s`}>
-      {state === "sending" ? "Sending…" : next.label}
-    </Button>
-  );
-}
-
 // A scheduled job has nobody to talk to, and says so. Whether the message box has this run's Stop is
 // read here and not in the card, so that a run starting doesn't draw every card in the conversation.
 function RunFoot({ expId, stop, job }: { expId: string; stop: ReactNode; job: boolean }) {
@@ -304,6 +280,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
         {end && rated && evalForm.below}
       </div>
       {exp.thread && <WalkCards thread={exp.thread} after={exp.expId} step={step && { at: end?.next?.walk, button: step }} />}
+      {exp.thread && <Suspense fallback={null}><CheckRows thread={exp.thread} after={exp.expId} /></Suspense>}
       {exp.thread && <SideNotes thread={exp.thread} after={exp.expId} />}
       {!end && exp.thread && exp.source !== "job" && <AskOnSide thread={exp.thread} />}
       {!end && <RunFoot expId={exp.expId} job={exp.source === "job"} stop={stop !== "gone" && (
