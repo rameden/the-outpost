@@ -18,6 +18,7 @@ import { Icon } from "../components/bits.tsx";
 import { Banner, Button, Input, LinkButton, ProviderCard, ProviderTiles, type ProviderTileItem, SettingsActions, SettingsNote, SettingsSub, Toggle } from "../parts/parts.tsx";
 import type { CampState, Link, PickResult, RepoInfo } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
+import type { Standing } from "../components/linked.ts";
 import { complain } from "../components/StatusLine.tsx";
 import { LinkCommands, LinkHooks } from "../panels/Connectors.tsx";
 import { useRepos } from "../hooks/useRepos.ts";
@@ -87,7 +88,6 @@ const FRESH = 36 * 3_600_000; // a nightly catch-up's result still stands the ne
 const UNCOMPARED = { remote: "No remote", detached: "On no branch", upstream: "Follows no branch", own: "Updated by Outpost" } as const;
 // The branch a catch-up found the folder on, "" for none, isn't the one it's on now.
 const switched = (c: NonNullable<Link["caughtUp"]>, repo: RepoInfo) => c.branch !== (repo.branch === "(detached)" ? "" : repo.branch);
-type Standing = Pick<ProviderTileItem, "status" | "ok" | "tone">;
 export function standing(l: Link, repo: RepoInfo | undefined, o: { unread?: boolean; why?: string; catching?: boolean; now?: number } = {}): Standing {
   if (o.catching) return { status: "Catching up…", tone: "live" };
   if (!repo && o.unread && o.why) return { status: "Couldn't read", tone: "bad" };
