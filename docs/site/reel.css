@@ -1,0 +1,24 @@
+/* A film played where it stands, on the two pages that play one (the Tour and the Films page): the
+   build adds this after the page's own rules (scripts/site-build.ts). */
+
+/* A film, played where it stands: its still under Play, then (reel.ts) the film in a frame over it,
+   as tall as its 16:9 stage and the transport bar under that. */
+.reel { margin: 28px 0 0; container-type: inline-size; }
+.reel .screen { position: relative; aspect-ratio: 16 / 9; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.reel .still { position: absolute; inset: 0; }
+.reel img { width: 100%; height: 100%; object-fit: cover; }
+.reel img.for-dark, [data-theme="dark"] .reel img.for-light { display: none; }
+[data-theme="dark"] .reel img.for-dark { display: block; }
+.reel .play { position: absolute; left: 16px; bottom: 16px; }
+.reel .play span { font: 400 13px var(--mono); opacity: .85; }
+.reel iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
+.reel.loading .play { opacity: .6; pointer-events: none; }
+.reel.playing .screen { aspect-ratio: auto; height: calc(56.25cqw + 50px); }
+.reel.playing .still, .reel.playing .play { display: none; }
+.reel.playing iframe { visibility: visible; }
+.reel figcaption { margin-top: 10px; font-size: 14.5px; color: var(--muted); }
+.reel figcaption b { font-family: var(--display); color: var(--text); }
+
+@media (max-width: 560px) {
+  .reel .play { left: 10px; bottom: 10px; }
+}

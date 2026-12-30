@@ -48,6 +48,7 @@ export type Facts = {
   fonts: string[];                     // those files' names, in FACES' order
   shot: (name: string, side: "light" | "dark") => Shot | null;      // a screenshot in docs/shots, if it's there
   film: (file: string) => boolean;                                  // whether docs/films has that film, and an outpost would serve it (SITE_FILMS)
+  films: readonly string[];                                         // every film an outpost serves (SITE_FILMS): the Films page has a place for each
   card: boolean;                                                    // whether docs/og.png, the picture a shared link shows, is there
   ground: { light: string; dark: string };                          // the page's own colour (--bg) on each side
   heading: (doc: string, anchor: string) => boolean;                // whether docs/<doc> has that heading
@@ -204,6 +205,7 @@ export async function facts(): Promise<Facts> {
     fonts: faces.map((face) => face.file),
     shot,
     film: (file) => SITE_FILMS.includes(file) && existsSync(join(ROOT, "docs/films", file)),
+    films: SITE_FILMS,
     card: existsSync(join(ROOT, "docs/og.png")),
     ground: ground(),
     heading: (doc, anchor) => {

@@ -85,5 +85,5 @@ if (links.length && "IntersectionObserver" in window) {
       if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
     }
   }, { rootMargin: "-20% 0px -70% 0px" });
-  for (const c of all(".chapter")) seen.observe(c);
+  for (const c of all(".chapter, .faq")) seen.observe(c); // the questions have a row in the rail too
 }

@@ -1,9 +1,10 @@
-// The Tour and the Promo page as scripts/site-build.ts builds them (docs/next/, from docs/site/):
+// The Tour, the Promo page and the Films page as scripts/site-build.ts builds them (docs/next/, from docs/site/):
 // the committed files are the ones the source builds, inside their budgets, saying nothing the code
 // doesn't; a page carries no font and no picture, and links the ones beside it where an outpost
 // serves them and the policy it serves the Tour under lets them through; and the Tour reads the
 // outpost's name and theme pack the way the server puts them in, as text and nothing else. And the
-// two things chapter 1 has that no other does: the run stepped through, and a film played in a frame.
+// things only some of it has: the run stepped through in chapter 1, a film played in a frame (the
+// Tour's two, and the Films page's eight), chapter 8's promises and the five questions.
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,7 +39,12 @@ after(() => crew.setPack("guild"));
 const site = await build();
 const f = await facts();
 // The Tour's pictures, in the order the page shows them, and each one's two files as the page links them.
-const TOUR_SHOTS = ["ask", "plan", "quests", "run", "next", "whole-sky", "crew-draft", "badges", "conversation", "workbench", "palette", "dictation", "velocity", "read-aloud"];
+const TOUR_SHOTS = [
+  "ask", "plan", "quests", "run", "next", "whole-sky", "crew-draft", "badges", "conversation", "workbench", "palette", "dictation", "velocity", "read-aloud",
+  "memory", "rules", "skills", "constellation", "folders", "tickets", "bug-report", "parallel", "jobs", "pulls", "night", "phone", "star-chart", "chart-outpost", "devices",
+];
+// The films, by the name each has in docs/films and in docs/shots.
+const FILM_NAMES = ["whole-sky", "constellation", "ground-to-sky", "one-ticket", "three-audit-findings", "night-shift", "trail-map", "stars-to-mark"];
 const TOUR_FILES = TOUR_SHOTS.flatMap((shot) => [`${shot}-light.webp`, `${shot}-dark.webp`]);
 
 // The Tour's content with one chapter changed, to break something on purpose.
@@ -48,7 +54,7 @@ const withChapter = (change: (ch: Content["tour"]["chapters"][number]) => void):
   return content;
 };
 const STOP: Stop = { title: "A stop", picture: { todo: "a picture" }, what: "What it is.", why: "Why you'd use it.", more: { text: "In full", to: "how-it-works.md#the-crew" } };
-const problemsOf = async (content: Content) => { const s = await build(content); return [...s.tour.problems, ...s.promo.problems].join("\n"); };
+const problemsOf = async (content: Content) => { const s = await build(content); return [...s.tour.problems, ...s.promo.problems, ...s.films.problems].join("\n"); };
 
 // What a policy would refuse in a page: everything the page would load or run, held against the
 // policy's own words. (A link you follow isn't a load; forms and <base> have their own directives.)
@@ -110,17 +116,22 @@ test("the built pages are the ones docs/site/ builds, and --check says so when t
   assert.deepEqual(outOfStep(site), [], "docs/next/ is out of step with docs/site/: run `npm run site:build`");
   const dir = mkdtempSync(join(tmpdir(), "site-build-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  assert.deepEqual(outOfStep(site, dir), ["docs/next/tour.html", "docs/next/promo.html"], "a page that isn't there is out of step");
+  assert.deepEqual(outOfStep(site, dir), ["docs/next/tour.html", "docs/next/promo.html", "docs/next/films.html"], "a page that isn't there is out of step");
   writeFileSync(join(dir, PAGES.tour), site.tour.html);
+  writeFileSync(join(dir, PAGES.films), site.films.html);
   writeFileSync(join(dir, PAGES.promo), site.promo.html.replace("Seven", "Six"));
   assert.deepEqual(outOfStep(site, dir), ["docs/next/promo.html"], "and so is one edited by hand");
 });
 
-test("both pages are inside their budgets, and say nothing the code doesn't", () => {
+test("every page is inside its budgets, and says nothing the code doesn't", () => {
   assert.deepEqual(site.tour.problems, []);
   assert.deepEqual(site.promo.problems, []);
-  assert.equal(BUDGET.tour.words, 2_500);
+  assert.deepEqual(site.films.problems, []);
+  // The Tour's words were raised once, when its last five chapters and the FAQ were written, and
+  // not past 3,000 (the reasons are beside the number, in scripts/site-build.ts).
+  assert.equal(BUDGET.tour.words, 2_750);
   assert.equal(BUDGET.promo.words, 550);
+  assert.equal(BUDGET.films.words, 400);
   // What's measured is what a reader reads: a button, a drawing and a note about a picture aren't words.
   assert.equal(wordsIn('<p>Two words</p><button>Not these</button><svg><path d="M0 0"/></svg><div class="todo-shot"><span>nor these</span></div><span class="tag">in outline</span>'), 2);
   assert.equal(textOf("<p>a &amp; b</p>"), "a & b");
@@ -145,17 +156,20 @@ test("a budget fails the build when it's passed: words a stop, stops a chapter, 
 
 test("a page's bytes are the page alone; a picture has a limit of its own, and a page so many of them", async () => {
   // Neither page carries a font or a picture: what's counted is words, styles, marks and script.
-  for (const id of ["tour", "promo"] as const) {
+  for (const id of ["tour", "promo", "films"] as const) {
     assert.doesNotMatch(site[id].html, /data:(?:font|application\/font|image\/(?:webp|png|jpe?g))|base64,(?:d09GMg|UklGR)/, `${id} carries no font and no picture`);
     assert.equal(site[id].bytes, Buffer.byteLength(site[id].html));
     assert.ok(site[id].bytes > BUDGET[id].bytes * 0.8, `${id}'s byte budget is near what it is (${site[id].bytes} of ${BUDGET[id].bytes}): a budget far over the page holds nothing`);
   }
-  assert.ok(BUDGET.tour.bytes <= 82_000 && BUDGET.promo.bytes <= 35_000);
+  assert.ok(BUDGET.tour.bytes <= 105_000 && BUDGET.promo.bytes <= 35_000 && BUDGET.films.bytes <= 30_000);
   // The Promo page's two pictures: the plan over the four beats and Today beside the first reason,
   // both sides of each, each file inside the limit.
   assert.deepEqual(site.promo.measure.pictures.map((p) => [p.shot, p.files.map((x) => x.name)]), [["plan", ["plan-light.webp", "plan-dark.webp"]], ["today", ["today-light.webp", "today-dark.webp"]]]);
   // The Tour's, in the order a reader comes to them: the run's five steps and the film's still in
-  // chapter 1, then a picture at every stop of chapters 2 to 4. Both sides of each.
+  // chapter 1, then a picture at every stop (chapter 8 has promises and no picture), with the
+  // constellation's still closing chapter 5. Both sides of each. None is still to be taken.
+  assert.deepEqual(site.tour.measure.todo, []);
+  assert.doesNotMatch(site.tour.html + site.films.html, /class="todo-shot"|class="tag"/, "and no chapter is an outline");
   assert.deepEqual(site.tour.measure.pictures.map((p) => p.shot), TOUR_SHOTS);
   for (const p of site.tour.measure.pictures) assert.deepEqual(p.files.map((x) => x.name), [`${p.shot}-light.webp`, `${p.shot}-dark.webp`]);
   for (const file of [...site.promo.measure.pictures, ...site.tour.measure.pictures].flatMap((p) => p.files)) {
@@ -238,7 +252,8 @@ test("the crew is the code's seven wherever it's drawn, under every pack the app
   }
   assert.ok(drawn.size > 70, `each pack draws its own crew (${drawn.size} different marks of 84)`);
   // The picker changes the crew chapter and nothing else.
-  assert.deepEqual(texts(".rail a"), CONTENT.tour.chapters.map((_, i) => doc.querySelectorAll(".chapter h2")[i].textContent));
+  assert.deepEqual(texts(".rail li:not(.q) a"), CONTENT.tour.chapters.map((_, i) => doc.querySelectorAll(".chapter h2")[i].textContent));
+  assert.deepEqual([...doc.querySelectorAll(".rail li.q a")].map((a) => [a.getAttribute("href"), a.textContent]), [["#faq", doc.querySelector("#faq h2")!.textContent]], "and one row for the questions, after the chapters");
   assert.match(doc.querySelector("#run .steps")!.textContent!, /Quests set out/);
   // The Promo page's row is the same seven from the same table, with the Guild's names and marks.
   const promo = opened(site.promo.html);
@@ -595,7 +610,8 @@ test("a film in the Tour is a still and a link until Play is pressed, then the f
   assert.doesNotMatch(words, /[<>{}]| [,.]/, "said as plain words");
   assert.deepEqual([...still.querySelectorAll("img")].map((i) => [i.className, i.getAttribute("src"), i.getAttribute("alt"), i.getAttribute("width"), i.getAttribute("height"), i.getAttribute("loading")]),
     [["for-light", "../shots/whole-sky-light.webp", "", "2560", "1440", "lazy"], ["for-dark", "../shots/whole-sky-dark.webp", "", "2560", "1440", "lazy"]]);
-  assert.equal(wordsIn(`<p>${words}</p>`) > 80 && site.tour.measure.words < 2_000, true, "and, like a picture's alt, not counted as the page's words");
+  const longer = structuredClone(CONTENT); longer.tour.chapters[0].film!.said += " And more is said of it here.";
+  assert.equal(wordsIn(`<p>${words}</p>`) > 80 && (await build(longer)).tour.measure.words === site.tour.measure.words, true, "and, like a picture's alt, not counted as the page's words");
   // Play is a link to the film's own page: all it is with the script off.
   const link = fig.querySelector<HTMLAnchorElement>(".screen > a[data-play]")!;
   assert.equal(link.getAttribute("href"), `${FILMS_AT}whole-sky.html`);
@@ -604,7 +620,7 @@ test("a film in the Tour is a still and a link until Play is pressed, then the f
   assert.match(fig.querySelector("figcaption")!.textContent!, /^The whole sky\. The same loop on film/);
   // That address is one an outpost answers with the film itself under the film's own policy, the
   // public site has at /films/, and docs/next/ finds on disk.
-  for (const address of [link.getAttribute("href")!, `${link.getAttribute("href")}?embed`]) {
+  for (const address of [link.getAttribute("href")!, `${link.getAttribute("href")}?embed=reel`]) {
     const served = new URL(address, "http://localhost:4747/splash");
     assert.deepEqual([served.origin, served.pathname], ["http://localhost:4747", "/films/whole-sky.html"]);
     const file = siteFile(served.pathname)!;
@@ -613,7 +629,15 @@ test("a film in the Tour is a still and a link until Play is pressed, then the f
     for (const at of ["https://outpostmae.app/", "https://outpostmae.app/about"]) assert.equal(new URL(address, at).pathname, "/films/whole-sky.html");
   }
   assert.ok(existsSync(resolve(ROOT, OUT, link.getAttribute("href")!)));
-  assert.match(readFileSync(join(ROOT, "docs/films/whole-sky.html"), "utf8"), /[?&]embed/, "and the film knows how to stand in a frame");
+  // Every film knows how to stand in a frame: the stage over its own transport bar, saying when
+  // it's ready and taking the page's side and its Play.
+  for (const name of FILM_NAMES) {
+    const film = readFileSync(join(ROOT, "docs/films", `${name}.html`), "utf8");
+    assert.match(film, /\[\?&\]embed(?:=reel)?\(\?:/, `${name} reads the frame's mode from its address`);
+    assert.match(film, /film: 'ready'/, `${name} says when it's ready`);
+    assert.match(film, /film === 'play'/, `${name} plays when the page says`);
+    assert.match(film, /film === 'theme'/, `${name} takes the page's side`);
+  }
 
   // With the script: a button, and still no frame until it's pressed.
   const { doc, dom, errors } = opened(site.tour.html);
@@ -628,7 +652,7 @@ test("a film in the Tour is a still and a link until Play is pressed, then the f
   assert.equal(frames.length, 1);
   const frame = frames[0];
   assert.equal(frame.parentElement, live.querySelector(".screen"));
-  assert.deepEqual([frame.getAttribute("src"), frame.getAttribute("sandbox"), frame.title], ["../films/whole-sky.html?embed", "allow-scripts", "The whole sky"]);
+  assert.deepEqual([frame.getAttribute("src"), frame.getAttribute("sandbox"), frame.title], ["../films/whole-sky.html?embed=reel", "allow-scripts", "The whole sky"]);
   assert.deepEqual([live.classList.contains("loading"), live.classList.contains("playing")], [true, false]);
   play.click();
   play.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
@@ -639,8 +663,16 @@ test("a film in the Tour is a still and a link until Play is pressed, then the f
   tell(frame.contentWindow, "ready");
   tell(frame.contentWindow, { film: "theme", theme: "dark" });
   assert.equal(live.classList.contains("playing"), false);
+  // What the page says back: its side, and, this first time only, to play. That one message is
+  // why a reader who asked for less motion presses Play once, on the page, and not again in the film.
+  const told: unknown[] = [];
+  frame.contentWindow!.postMessage = ((m: unknown) => { told.push(m); }) as Window["postMessage"];
   tell(frame.contentWindow, { film: "ready", dur: 86 });
   assert.deepEqual([live.classList.contains("loading"), live.classList.contains("playing")], [false, true]);
+  const side = { film: "theme", theme: doc.documentElement.dataset.theme ?? null };
+  assert.equal(JSON.stringify(told), JSON.stringify([side, { film: "play" }]));
+  tell(frame.contentWindow, { film: "ready", dur: 86 });
+  assert.equal(JSON.stringify(told.slice(2)), JSON.stringify([side]), "said again, it is told the side and not to play: a film paused since stays paused");
   const shows = (el: Element) => dom.window.getComputedStyle(el).display !== "none";
   assert.deepEqual([shows(live.querySelector(".still")!), shows(play), dom.window.getComputedStyle(frame).visibility], [false, false, "visible"]);
   assert.equal(live.innerHTML.includes("86"), false, "nothing the film sends is written into the page");
@@ -738,4 +770,133 @@ test("the install steps are written once and both pages show them", () => {
     assert.deepEqual(steps, CONTENT.install.steps.map((s) => s.run));
   }
   assert.match(textOf(site.promo.html), /Five commands to your first outpost\./, "and the heading counts them");
+});
+
+test("the Tour is whole: nine chapters written, the constellation closing chapter 5, four promises in chapter 8, five questions, and a way to the films", async () => {
+  const { doc, errors, texts } = opened(site.tour.html);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(CONTENT.tour.chapters.map((ch) => ch.id), ["run", "crew", "mission-control", "talk", "memory", "code", "away", "your-call", "outposts"]);
+  assert.deepEqual(site.tour.measure.parts.map((p) => [p.id, p.stub, p.stops.length, p.promises?.length ?? 0]),
+    [["run", false, 0, 0], ["crew", false, 2, 0], ["mission-control", false, 3, 0], ["talk", false, 3, 0], ["memory", false, 3, 0], ["code", false, 4, 0], ["away", false, 4, 0], ["your-call", false, 0, 4], ["outposts", false, 3, 0]]);
+  assert.ok(site.tour.measure.parts.reduce((n, p) => n + p.stops.length, 0) <= 23, "the promises stand where four stops would");
+
+  // Chapter 5 ends on its film: the constellation, a still and Play like chapter 1's.
+  const reel = CONTENT.tour.chapters[4].film!;
+  assert.deepEqual([reel.file, reel.title, reel.length, reel.still.shot], ["constellation.html", "The constellation", "0:39", "constellation"]);
+  const fig = doc.querySelector("#memory > figure.reel[data-reel]")!;
+  assert.equal(doc.querySelector("#memory")!.lastElementChild, fig);
+  assert.equal(fig.querySelector("a[data-play]")!.getAttribute("href"), `${FILMS_AT}constellation.html`);
+  assert.match(fig.querySelector('.still[role="img"]')!.getAttribute("aria-label")!, /^An animated film of an outpost's memory drawn as a night sky\./);
+  assert.deepEqual([...doc.querySelectorAll("figure.reel[data-reel]")].map((r) => r.parentElement!.id), ["run", "memory"], "the Tour plays two films, and links the rest");
+  // The two play apart: a press on one frames that film only.
+  (fig.querySelector("a[data-play]") as HTMLElement).click();
+  assert.deepEqual([...doc.querySelectorAll("iframe")].map((x) => [x.getAttribute("src"), x.closest("section")!.id]), [["../films/constellation.html?embed=reel", "memory"]]);
+
+  // Chapter 8: four promises, a shape of their own. A title, a sentence or two, at most three
+  // short lines and one link into docs/safety.md, and no picture.
+  const promises = [...doc.querySelectorAll("#your-call .promises > .promise")];
+  assert.deepEqual(promises.map((p) => p.querySelector("h3")!.textContent), ["Your secrets stay put", "It asks first", "The web is information", "Budgets hold"]);
+  assert.equal(doc.querySelectorAll("#your-call .stop, #your-call img, #your-call .todo-shot").length, 0);
+  for (const p of promises) {
+    assert.ok(p.querySelectorAll("li").length <= BUDGET.tour.promiseLines);
+    assert.match(p.querySelector("a.more")!.getAttribute("href")!, /\/docs\/safety\.md(#[a-z0-9-]+)?$/);
+  }
+  assert.equal(CONTENT.tour.chapters[7].promises!.length, BUDGET.tour.promises);
+  const more = async (change: (c: Content) => void) => { const c = structuredClone(CONTENT); change(c); return (await build(c)).tour.problems.join("\n"); };
+  const long = Array.from({ length: BUDGET.tour.promiseWords + 1 }, () => "word").join(" ");
+  assert.match(await more((c) => { c.tour.chapters[7].promises![0].text = long; }), /The promise "Your secrets stay put" \(your-call\) is \d+ words, over its budget of 70\./);
+  assert.match(await more((c) => { c.tour.chapters[7].promises![0].lines = ["one", "two", "three", "four"]; }), /The promise "Your secrets stay put" \(your-call\) has 4 lines, over its budget of 3\./);
+  assert.match(await more((c) => { c.tour.chapters[7].promises!.push(c.tour.chapters[7].promises![0]); }), /The Tour has 5 promises, over its budget of 4\./);
+  assert.match(await more((c) => { c.tour.chapters[7].promises![0].more = { text: "In full", to: "safety.md#no-such-heading" }; }), /safety\.md/);
+
+  // The questions: five, after the last chapter, each an answer of two or three sentences, and the
+  // one a reader with Claude Code comes with is among them.
+  assert.equal(doc.querySelector("main")!.lastElementChild, doc.querySelector("section#faq"));
+  // (An answer's own words: the link some end on is a way out, not a sentence.)
+  const asked = texts("#faq dt"), answers = [...doc.querySelectorAll("#faq dd")].map((dd) => { const own = dd.cloneNode(true) as Element; own.querySelector("a")?.remove(); return own.textContent!.trim(); });
+  assert.equal(asked.length, 5);
+  assert.equal(asked[0], "Outpost or Claude Code?");
+  for (const a of answers) assert.ok([2, 3].includes(a.split(/(?<=[.?])\s+/).length), `two or three sentences: ${a}`);
+  assert.deepEqual(site.tour.measure.faq!.map((q) => q.q), asked);
+  assert.ok(site.tour.measure.faq!.every((q) => q.words <= BUDGET.tour.faqWords));
+  assert.match(await more((c) => { c.tour.faq.entries.pop(); }), /The Tour has 4 questions, and its budget is 5\./);
+  assert.match(await more((c) => { c.tour.faq.entries[0].a = long; }), /over its budget of 50\./);
+  // No question's heading is a stop's: the FAQ doesn't say a stop again.
+  const titles = new Set(texts(".stop h3, .promise h3").map((x) => x.toLowerCase()));
+  for (const q of asked) assert.equal(titles.has(q.toLowerCase()), false);
+
+  // The films: the foot links the Films page, and so do the chapters a film belongs to, at the film.
+  assert.equal(doc.querySelector('footer a[href="films.html"]')!.textContent, "Films");
+  assert.deepEqual([...doc.querySelectorAll('main a[href^="films.html"]')].map((a) => [a.closest("section")!.id, a.getAttribute("href")]), [["code", "films.html#one-ticket"], ["away", "films.html#night-shift"]]);
+  for (const a of doc.querySelectorAll('a[href^="films.html"]')) {
+    const id = a.getAttribute("href")!.split("#")[1];
+    if (id) assert.ok(new JSDOM(site.films.html, {}).window.document.getElementById(id)?.matches("figure.reel"), `the Films page has #${id}`);
+  }
+  assert.match(await more((c) => { c.tour.chapters[5].close!.more = { text: "Watch", to: "films#no-such-film" }; }), /no-such-film/);
+});
+
+test("the Films page plays all eight films, each a still and a link until Play is pressed", () => {
+  assert.equal(PAGES.films, "films.html");
+  const { doc, dom, errors, texts } = opened(site.films.html);
+  assert.deepEqual(errors, []);
+  // Every film an outpost serves, once each, the Tour's two first.
+  const reels = [...doc.querySelectorAll<HTMLElement>("main figure.reel[data-reel]")];
+  assert.deepEqual(reels.map((r) => r.id), FILM_NAMES);
+  assert.deepEqual(reels.map((r) => `${r.id}.html`).sort(), [...f.films].sort(), "all of docs/films that an outpost serves, and nothing else");
+  assert.deepEqual([...doc.querySelectorAll("main section.films")].map((sec) => [sec.id, sec.querySelectorAll("figure.reel").length]), [["in-the-tour", 2], ["the-others", 6]]);
+  assert.match(doc.querySelector("main .lede")!.textContent!, /^Eight short films/);
+  // The Tour's two are the same films it plays, said in the same words.
+  const tour = new JSDOM(site.tour.html, {}).window.document;
+  for (const id of ["whole-sky", "constellation"]) {
+    const here = doc.querySelector(`#${id} .still`)!.getAttribute("aria-label");
+    assert.equal(here, tour.querySelector(`a[data-play][href$="${id}.html"]`)!.parentElement!.querySelector(".still")!.getAttribute("aria-label"));
+  }
+  // Each: its still, both sides, taken from the film's own page; what it shows in words; its length; a line.
+  assert.deepEqual(site.films.measure.pictures.map((p) => p.shot), FILM_NAMES);
+  for (const r of reels) {
+    const said = r.querySelector('.still[role="img"]')!.getAttribute("aria-label")!;
+    assert.ok(said.length > 150 && !/[<>{}]/.test(said), `${r.id}: what the film shows, for a reader who can't see it`);
+    assert.deepEqual([...r.querySelectorAll("img")].map((i) => [i.getAttribute("src"), i.getAttribute("alt"), i.getAttribute("width"), i.getAttribute("height"), i.getAttribute("loading")]),
+      [[`../shots/${r.id}-light.webp`, "", "2560", "1440", "lazy"], [`../shots/${r.id}-dark.webp`, "", "2560", "1440", "lazy"]]);
+    for (const side of ["light", "dark"] as const) {
+      const shot = f.shot(r.id, side)!;
+      assert.ok(shot.bytes <= BUDGET.films.pictureBytes, `${r.id}-${side}`);
+      assert.deepEqual(webpSize(readFileSync(join(ROOT, "docs/shots", `${r.id}-${side}.webp`))), { width: 2560, height: 1440 });
+    }
+    const link = r.querySelector<HTMLAnchorElement>("a[data-play]")!;
+    assert.equal(link.getAttribute("href"), `${FILMS_AT}${r.id}.html`);
+    assert.match(link.textContent!, /^Play the film\d:\d\d$/);
+    assert.ok(existsSync(resolve(ROOT, OUT, link.getAttribute("href")!)));
+    assert.equal(siteFile(`/films/${r.id}.html`)!.policy, SITE_FILM_CSP);
+    assert.ok(r.querySelector("figcaption")!.textContent!.length > 60);
+  }
+  // A film's length is its own: the DUR (or the loop) its page plays to.
+  for (const r of reels) {
+    const film = readFileSync(join(ROOT, "docs/films", `${r.id}.html`), "utf8");
+    const sum = /\bPRE = (\d+), MAIN = (\d+), DUR = PRE \+ MAIN\b/.exec(film); // the whole sky: the star chart, then the film proper
+    const dur = sum ? Number(sum[1]) + Number(sum[2]) : Number(/\b(?:DUR|LOOP)\s*=\s*([\d.]+)/.exec(film)?.[1]);
+    const [m, sec] = r.querySelector("a[data-play] span")!.textContent!.split(":").map(Number);
+    assert.ok(Math.abs(m * 60 + sec - dur) < 1, `${r.id} runs ${dur}s and the page says ${m}:${sec}`);
+  }
+  // Nothing of a film is loaded by opening the page; a press frames that film and no other.
+  assert.equal(doc.querySelector("iframe"), null);
+  assert.doesNotMatch(site.films.html, /<iframe\b/);
+  reels[3].querySelector<HTMLElement>("a[data-play]")!.click();
+  reels[5].querySelector<HTMLElement>("a[data-play]")!.click();
+  assert.deepEqual([...doc.querySelectorAll("iframe")].map((x) => [x.getAttribute("src"), x.getAttribute("sandbox"), x.closest("figure")!.id]),
+    [["../films/one-ticket.html?embed=reel", "allow-scripts", "one-ticket"], ["../films/night-shift.html?embed=reel", "allow-scripts", "night-shift"]]);
+  const ready = (frame: HTMLIFrameElement) => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { film: "ready" }, source: frame.contentWindow as unknown as MessageEventSource }));
+  ready(doc.querySelector<HTMLIFrameElement>("#night-shift iframe")!);
+  assert.deepEqual([reels[3].classList.contains("playing"), reels[5].classList.contains("playing")], [false, true], "each film answers for itself");
+  // The page asks for nothing the Tour may not, under the policy an outpost would serve it with.
+  assert.deepEqual(refused(SPLASH_CSP, site.films.html), []);
+  assert.deepEqual(refused(PARTS_CSP, site.films.html).map((r) => r.replace(/: .*\//, " ")), [...FILM_NAMES.flatMap((n) => [`<img> ${n}-light.webp`, `<img> ${n}-dark.webp`]), ...f.fonts.map((file) => `a font ${file}`)]);
+  // It carries its own rules and the film's script, and none of the Tour's or the Promo page's.
+  assert.doesNotMatch(site.films.html, /data-pack|\.rail\b|\.promises\b|film-act/);
+  // Its way back: the Tour beside it, by a link that goes where the Tour's file goes.
+  assert.deepEqual([...doc.querySelectorAll(`a[href="${PAGES.tour}"]`)].map((a) => a.textContent), ["Tour", "Tour"]);
+  assert.deepEqual(texts("main h2"), ["The two in the Tour", "The others"]);
+  // Inside its budget, with the number near the page.
+  assert.deepEqual(over("films", site.films.measure, site.films.bytes), []);
+  assert.match(over("films", site.films.measure, site.films.bytes, { ...BUDGET.films, pictures: 7 }).join(), /The Films page has 8 pictures, over its budget of 7\./);
 });
