@@ -205,6 +205,19 @@ test("a linked thread's new replies, brought in: a chip that says so, and only w
   expect(to("/api/send")[0].body.slack).toBeUndefined();
 });
 
+test("a thread picked in the Slack view goes into the message of the page you're taken to, not the one the box is on, once", async () => {
+  const ref = createRef<ComposerHandle>();
+  const show = (draftKey: string, hidden = false) => <Composer ref={ref} S={S} store={createFeedStore()} refresh={() => {}} patch={() => {}} context={{ placeholder: "Ask…" }} draftKey={draftKey} hidden={hidden} />;
+  const view = render(show("slack", true)); // on the Slack page the box is put away
+  const thread = { channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", replies: 4 };
+  act(() => ref.current!.attachSlack(thread, "c:t7"));
+  act(() => ref.current!.attachSlack(thread, "c:t7"));
+  view.rerender(show("new:"));
+  expect(view.container.querySelector(".pc-chip")).toBeNull(); // not in a new conversation's message
+  view.rerender(show("c:t7"));
+  expect([...view.container.querySelectorAll(".pc-chip")].map((c) => c.textContent)).toEqual(["#harbourthread · 4 replies"]);
+});
+
 test("a run that's working takes no Slack thread said into it, as with any attachment", async () => {
   const { paste, write, chip, container } = setup({ live: "run9" });
   await known();

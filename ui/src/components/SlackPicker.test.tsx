@@ -2,7 +2,9 @@
 // says when Slack can't be read, says to wait, or answers in a layout nobody knows.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { SlackPicker, slackWhen } from "./SlackPicker.tsx";
+import { hear } from "../services/bus.service.ts";
+import { SlackPicker } from "./SlackPicker.tsx";
+import { slackWhen } from "../slack/rows.tsx";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { CHANNELS, HARBOUR, HITS, MESSAGES, OLDER_REPLY, PERMALINK, RAW, THREAD } from "./SlackPicker.fixtures.ts";
 
@@ -165,15 +167,18 @@ test("an answer that couldn't be read into rows is shown as it came, with nothin
   expect(button("Older messages")).toBeTruthy();
 });
 
-test("when Slack says to wait, the wait is shown and nothing is asked until you try again", async () => {
+test("when Slack says to wait, the wait is shown counting down and nothing is asked until you try again", async () => {
   answer = (url) => (url.startsWith("/api/slack/channel?") ? { status: 429, json: { error: "Slack is taking no more calls for a moment. Try again in 90 seconds.", wait: 90 } } : usual(url));
   show();
   await settle();
   fireEvent.click(screen.getByRole("menuitem", { name: /#harbour/ }));
   await settle();
-  expect(screen.getByRole("status").textContent).toContain("Try again in 90 seconds");
+  expect(screen.getByRole("status").textContent).toContain("Come back in 90 seconds");
   const before = calls.length;
-  await settle(120_000);
+  await settle(30_000);
+  expect(screen.getByRole("status").textContent).toContain("Come back in 60 seconds"); // (the page's own clock)
+  await settle(90_000);
+  expect(screen.getByRole("status").textContent).toContain("the wait is over");
   expect(calls.length).toBe(before);
   answer = usual;
   fireEvent.click(button("Try again"));
@@ -198,6 +203,19 @@ test("what Slack refuses is said in its words; a sign-in that ran out mid-way po
   await settle();
   expect(screen.getByRole("alert").textContent).toContain("channel_not_found");
   expect(onPick).not.toHaveBeenCalled();
+});
+
+test("the panel's first screen has the way to the Slack view, until you type", async () => {
+  const asked: unknown[] = [];
+  const off = hear((ask) => asked.push(ask));
+  show();
+  await settle();
+  fireEvent.click(button("Open the Slack view"));
+  off();
+  expect(asked).toEqual([{ do: "command", name: "slack" }]);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "lamp" } });
+  await settle(300);
+  expect(screen.queryByRole("button", { name: "Open the Slack view" })).toBeNull();
 });
 
 test("not signed in, not connected, or a project that takes nothing of Slack's: it says so and asks Slack nothing", async () => {

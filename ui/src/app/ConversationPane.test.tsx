@@ -86,10 +86,10 @@ test("the switch is the conversation's Log and its Status: it shows which is on,
   expect(onStatus).toHaveBeenCalledWith("c1");
 });
 
-test("on Status, only Status is pressed and its figures take the place of the thread; Log goes back", () => {
+test("on Status, only Status is pressed and its figures take the place of the thread; Log goes back", async () => {
   const { onStatus } = show({ showStatus: true });
   expect(["Log", "Status"].map((n) => screen.getByRole("button", { name: n }).getAttribute("aria-pressed"))).toEqual(["false", "true"]);
-  expect(screen.getByTestId("status").textContent).toBe("c1 1:done");
+  expect((await screen.findByTestId("status")).textContent).toBe("c1 1:done"); // (fetched when Status is first opened)
   expect(screen.queryByTestId("feed")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Log" }));
   expect(onStatus).toHaveBeenCalledWith(null); // back to its log

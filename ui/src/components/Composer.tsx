@@ -64,7 +64,7 @@ export type ComposerHandle = {
   insert: (text: string) => void;                // a note's text, added after what's already written
   attachFiles: (files: File[]) => void;          // a note, attached as a file
   attachUploaded: (file: Uploaded) => void;      // a file the camp has already saved with the uploads (a browser screenshot)
-  attachSlack: (ref: SlackRef) => void;          // a linked Slack thread's new replies, brought in (SlackLinks.tsx)
+  attachSlack: (ref: SlackRef, at?: string) => void; // a linked Slack thread's new replies, brought in (SlackLinks.tsx), or a thread picked in the Slack view. at: as attachJira's
   focus: () => void;
 };
 
@@ -424,10 +424,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   // A Slack thread, or one message, picked in the + menu: it waits in the message as a chip, and is
   // read when the message is sent.
   const sameSlack = (ref: Pick<SlackRef, "channel" | "ts">) => (a: PendingAttachment) => a.slack?.channel === ref.channel && a.slack.ts === ref.ts;
-  function attachSlack(ref: SlackRef) {
-    setError("");
-    if (pendingNow.current.some(sameSlack(ref))) return;
-    add({ kind: "slack", name: ref.name ? `#${ref.name}` : "Slack thread", status: "ready", slack: ref });
+  function attachSlack(ref: SlackRef, at = place) {
+    setError("", at);
+    if ((keptNow.current[at] ?? NONE).some(sameSlack(ref))) return;
+    add({ kind: "slack", name: ref.name ? `#${ref.name}` : "Slack thread", status: "ready", slack: ref }, at);
   }
   // Linked, not read: to the conversation you're in at once, or by the first message of one not started yet.
   function linkSlack(ref: SlackRef) {
@@ -916,7 +916,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     insert: insertText,
     attachFiles: (files) => { void addFiles(files); focus(); },
     attachUploaded: (file) => { setError(""); add({ kind: "file", name: file.name, path: file.path, status: "ready", image: file.image }); focus(); },
-    attachSlack: (ref) => { attachSlack(ref); focus(); },
+    attachSlack: (ref, at) => { attachSlack(ref, at); focus(); },
     focus,
   }));
 
