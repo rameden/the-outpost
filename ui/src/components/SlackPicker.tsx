@@ -7,8 +7,10 @@
 //
 // Every list is one call when you open it and one more each time you ask for the next page:
 // Slack counts these against its limits, so nothing here polls or reads ahead, and the message
-// search runs when you press Enter, not as you type. An answer the outpost couldn't read into rows
-// is shown as it came, with nothing to attach on it.
+// search runs when you press Enter, not as you type. A channel's name typed in the box is looked
+// for in the list that's already here when that is all of your channels; Slack is asked for names
+// only while there's a further page of them it hasn't sent. An answer the outpost couldn't read
+// into rows is shown as it came, with nothing to attach on it.
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, Input, Menu, MenuItem } from "../parts/parts.tsx";
@@ -24,7 +26,7 @@ type View = { at: "channels" } | { at: "channel"; channel: Named } | { at: "thre
 export function SlackPicker({ state, onPick, onLink, onConnect }: { state: SlackState | null; onPick: (ref: SlackRef) => void; onLink?: (ref: SlackRef) => void; onConnect: () => void }) {
   const [view, setView] = useState<View>({ at: "channels" });
   const [query, setQuery] = useState("");
-  const [prefix, setPrefix] = useState("");       // the channel names asked for, once typing pauses
+  const [prefix, setPrefix] = useState("");       // the channel name typed, once typing pauses
   const [searched, setSearched] = useState("");   // the words a message search was run for (Enter)
   const on = state?.state === "connected" && !state.held;
   const typed = query.trim();
@@ -35,11 +37,20 @@ export function SlackPicker({ state, onPick, onLink, onConnect }: { state: Slack
   const go = (to: View) => { setView(to); setQuery(""); setSearched(""); };
 
   const inChannel = view.at === "channel" ? view.channel : undefined;
-  const channels = useSlackList<{ rows: SlackChannel[] }, SlackChannel>(on && view.at === "channels" ? `channels ${prefix}` : null, (cursor) => slackChannels({ prefix: prefix || undefined, cursor }), (p) => p.rows);
-  // Your channels as first listed, so a name can be found by its middle too (Slack matches from the start).
+  // Your channels as listed with nothing typed, so a name can be found by its middle too (Slack matches from the start), and whether that's all of them (no further page).
   const all = useRef<SlackChannel[]>([]);
-  if (!prefix && channels.rows.length) all.current = channels.rows;
-  const shownChannels = prefix ? [...channels.rows, ...all.current.filter((c) => c.name.toLowerCase().includes(prefix) && !channels.rows.some((r) => r.id === c.id))] : channels.rows;
+  const whole = useRef(false);
+  // The names Slack is asked for: none once all of your channels are here. A name is then looked for in the page, since Slack counts every call and one "slow down" from it holds off every read for a while.
+  const asked = whole.current ? "" : prefix;
+  // (of: the names a page was asked for, so a list that was asked for a name is never taken for all of yours.)
+  const channels = useSlackList<{ rows: SlackChannel[]; at?: number; of?: string }, SlackChannel>(on && view.at === "channels" ? `channels ${asked}` : null, async (cursor) => { const page = await slackChannels({ prefix: asked || undefined, cursor }); return "rows" in page ? { ...page, of: asked } : page; }, (p) => p.rows);
+  if (channels.first?.of === "") { all.current = channels.rows; whole.current = !channels.next; }
+  const starts = (c: SlackChannel) => c.name.toLowerCase().startsWith(prefix);
+  const found = prefix ? all.current.filter((c) => c.name.toLowerCase().includes(prefix)) : [];
+  // As Slack's own answer has them: the names that start with what's typed, then the ones that only hold it.
+  const shownChannels = !prefix ? channels.rows
+    : !asked ? [...found.filter(starts), ...found.filter((c) => !starts(c))]
+    : [...channels.rows, ...found.filter((c) => !channels.rows.some((r) => r.id === c.id))];
   const messages = useSlackList<ChannelPage, SlackMessage>(on && inChannel && !searched ? `channel ${inChannel.id}` : null, (cursor) => slackChannel(inChannel!.id, cursor), (p) => p.rows);
   const hits = useSlackList<{ rows: SlackHit[] }, SlackHit>(on && searched && view.at !== "thread" ? `search ${inChannel?.id ?? ""} ${searched}` : null, (cursor) => slackSearch(searched, { channel: inChannel?.id, cursor }), (p) => p.rows);
 

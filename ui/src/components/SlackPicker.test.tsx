@@ -128,12 +128,11 @@ test("typing narrows your channels; Enter searches messages, in the channel you'
   const box = screen.getByLabelText("Find a Slack channel, or search messages");
   fireEvent.change(box, { target: { value: "room" } });
   await settle(300);
-  expect(calls.at(-1)).toBe("/api/slack/channels?prefix=room");
+  // All of your channels are already here (Slack sent no further page), so the name is looked for in the page and Slack is asked nothing.
+  expect(calls).toEqual(["/api/slack/channels"]);
   expect(calls.some((c) => c.startsWith("/api/slack/search"))).toBe(false); // not as you type
-  answer = (url) => (url === "/api/slack/channels?prefix=room" ? { json: { rows: [] } } : usual(url));
-  fireEvent.change(box, { target: { value: "room " } }); fireEvent.change(box, { target: { value: "room" } });
   // A name is found by its middle too, from the channels already listed.
-  expect(screen.getAllByRole("menuitem").some((r) => r.textContent!.startsWith("#lamp-room"))).toBe(true);
+  expect(screen.getAllByRole("menuitem").map((r) => r.textContent)).toEqual(["#lamp-roomprivate · Keepers only."]);
   fireEvent.submit(box.closest("form")!);
   await settle();
   expect(calls.at(-1)).toBe("/api/slack/search?q=room");
@@ -154,6 +153,63 @@ test("typing narrows your channels; Enter searches messages, in the channel you'
   fireEvent.submit(here.closest("form")!);
   await settle();
   expect(calls.at(-1)).toBe("/api/slack/search?q=paper&channel=C01HARB0UR");
+});
+
+const channelNames = () => screen.queryAllByRole("menuitem").map((r) => r.querySelector("b")!.textContent);
+
+test("with all of your channels listed, a name typed is found in the page, and Slack isn't asked again at any pause in typing", async () => {
+  const ROOMS = { id: "C03R00MS", name: "rooms", kind: "public" as const, archived: false };
+  answer = (url) => (url.startsWith("/api/slack/channels") ? { json: { rows: [...CHANNELS, ROOMS] } } : usual(url));
+  show();
+  await settle();
+  const box = screen.getByLabelText("Find a Slack channel, or search messages");
+  for (const typed of ["r", "ro", "#Room", "roomy", "room"]) { fireEvent.change(box, { target: { value: typed } }); await settle(300); }
+  expect(calls).toEqual(["/api/slack/channels"]);
+  // What the picker showed when Slack was asked: the names that start with it, then the ones that only hold it.
+  expect(channelNames()).toEqual(["#rooms", "#lamp-room"]);
+  expect(screen.getByText("Channels")).toBeTruthy();
+  fireEvent.change(box, { target: { value: "quay" } });
+  await settle(300);
+  expect(channelNames()).toEqual([]);
+  expect(screen.getByText("No channel of yours starts with that. Press Enter to search messages.")).toBeTruthy();
+  fireEvent.change(box, { target: { value: "" } });
+  await settle();
+  expect(channelNames()).toEqual(["#harbour", "#lamp-room", "#rooms"]);
+  expect(screen.getByText("Your channels")).toBeTruthy();
+  expect(calls).toEqual(["/api/slack/channels"]);
+});
+
+test("while Slack has more of your channels than are listed, a name typed is asked of Slack; once the rest is listed, it isn't", async () => {
+  answer = (url) => (url === "/api/slack/channels" ? { json: { rows: [CHANNELS[0]], next: "page2" } }
+    : url === "/api/slack/channels?cursor=page2" ? { json: { rows: [CHANNELS[1]] } }
+    : url === "/api/slack/channels?prefix=lamp" ? { json: { rows: [CHANNELS[1]] } }
+    : url.startsWith("/api/slack/channels?prefix=") ? { json: { rows: [] } } : usual(url));
+  show();
+  await settle();
+  expect(channelNames()).toEqual(["#harbour"]);
+  const box = screen.getByLabelText("Find a Slack channel, or search messages");
+  // One of yours that the first page didn't have: only Slack can say.
+  fireEvent.change(box, { target: { value: "lamp" } });
+  await settle(300);
+  expect(calls.at(-1)).toBe("/api/slack/channels?prefix=lamp");
+  expect(channelNames()).toEqual(["#lamp-room"]);
+  // A name is found by its middle too, from the channels already listed (Slack matches from the start).
+  fireEvent.change(box, { target: { value: "arb" } });
+  await settle(300);
+  expect(calls.at(-1)).toBe("/api/slack/channels?prefix=arb");
+  expect(channelNames()).toEqual(["#harbour"]);
+  // The rest of the list, asked for: now all of your channels are here, and a name is looked for among them.
+  fireEvent.change(box, { target: { value: "" } });
+  await settle();
+  fireEvent.click(button("More channels"));
+  await settle();
+  expect(calls.at(-1)).toBe("/api/slack/channels?cursor=page2");
+  expect(channelNames()).toEqual(["#harbour", "#lamp-room"]);
+  const before = calls.length;
+  fireEvent.change(box, { target: { value: "room" } });
+  await settle(300);
+  expect(calls.length).toBe(before);
+  expect(channelNames()).toEqual(["#lamp-room"]);
 });
 
 test("an answer that couldn't be read into rows is shown as it came, with nothing to attach on it", async () => {
