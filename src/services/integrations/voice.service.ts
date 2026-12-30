@@ -6,7 +6,8 @@
 //
 // Every piece of speech is kept in camp/voice-cache/ under a name made from its text, voice and
 // model, so hearing the same thing again is instant and costs nothing. The oldest are cleared
-// once there are more than CACHE_MAX.
+// once there are more than CACHE_MAX. Speech asked for with its timings (a walkthrough's narration,
+// which lights a star as its name is said) is kept with them, in a .json of the same name.
 //
 // The page sends text a part at a time (ui/src/services/readaloud.service.ts splits it at sentences), so a long
 // read starts after the first short part instead of after the whole thing.
@@ -156,17 +157,75 @@ export function setVoice(o: { voice?: unknown; voiceName?: unknown; model?: unkn
 
 // ---------- Speech ----------
 const cachePath = (text: string, p: Prefs) => join(VOICE_CACHE, `${createHash("sha256").update(`${p.model}\n${p.voice}\n${text}`).digest("hex")}.mp3`);
+const timesPath = (mp3: string) => mp3.replace(/\.mp3$/, ".json");
 function prune() {
   try {
     const files = readdirSync(VOICE_CACHE).filter((f) => f.endsWith(".mp3"));
     if (files.length <= CACHE_MAX) return;
     const byAge = files.map((f) => ({ f, at: statSync(join(VOICE_CACHE, f)).mtimeMs })).sort((a, b) => a.at - b.at);
-    for (const { f } of byAge.slice(0, files.length - CACHE_MAX)) rmSync(join(VOICE_CACHE, f), { force: true });
+    for (const { f } of byAge.slice(0, files.length - CACHE_MAX)) { rmSync(join(VOICE_CACHE, f), { force: true }); rmSync(timesPath(join(VOICE_CACHE, f)), { force: true }); }
   } catch { /* clearing old speech is a nicety: reading goes on without it */ }
 }
 
+// When each character of a text starts being said, in seconds from the start of its speech: one
+// number for each character of the text as it was sent, or null where that isn't known.
+export type Starts = number[] | null;
+
+// Why ElevenLabs wouldn't speak, as the page is told it.
+async function refusal(res: Response): Promise<ProviderError> {
+  const e = await problem(res);
+  if (e.code === "quota_exceeded") return new ProviderError("Your ElevenLabs plan has no characters left this month.", { status: res.status });
+  if (res.status === 401) return new ProviderError("ElevenLabs rejected the key. Connect it again in Settings under Voice.", { status: 401 });
+  return new ProviderError(e.message, { status: res.status, passing: res.status === 429 || res.status >= 500 });
+}
+
+// The times ElevenLabs gave for the text as it was sent, a number for each of its characters. Its
+// answer is one entry for each character it read; anything else than this text, letter for letter,
+// is no use for finding a word in it.
+function startsOf(text: string, alignment: any): Starts {
+  const chars = alignment?.characters, times = alignment?.character_start_times_seconds;
+  if (!Array.isArray(chars) || !Array.isArray(times) || chars.length !== times.length || chars.join("") !== text) return null;
+  const out: number[] = [];
+  for (let i = 0; i < chars.length; i++) {
+    const t = Number(times[i]);
+    if (!Number.isFinite(t) || t < 0) return null;
+    for (let k = 0; k < String(chars[i]).length; k++) out.push(Math.round(t * 1000) / 1000);
+  }
+  return out;
+}
+
+// Speech with its timings: ElevenLabs' "with-timestamps" answer is the same speech as JSON, with
+// when each character is said. Null when the key or the voice can't have it that way (the plain
+// request is made instead, and says what's wrong if it fails too). Out of characters, a rejected
+// key and a busy ElevenLabs are said as they are.
+async function timedSpeech(text: string, p: Prefs): Promise<{ audio: Buffer; starts: Starts } | null> {
+  const res = await call(`/v1/text-to-speech/${encodeURIComponent(p.voice)}/with-timestamps?output_format=mp3_44100_128`, {
+    method: "POST", timeout: SPEAK_TIMEOUT_MS,
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ text, model_id: p.model }),
+  });
+  if (!res.ok) {
+    const e = await problem(res.clone());
+    if (restricted(res.status, e)) return null;
+    const why = await refusal(res);
+    if (why.status === 401 || why.passing || e.code === "quota_exceeded") throw why;
+    return null;
+  }
+  // (An answer with no sound in it was still a read ElevenLabs counted: the plain way isn't asked after it.)
+  const j: any = await res.json().catch(() => null);
+  const audio = typeof j?.audio_base64 === "string" ? Buffer.from(j.audio_base64, "base64") : Buffer.alloc(0);
+  if (!audio.length) throw new ProviderError("ElevenLabs sent back no sound.", { passing: true });
+  return { audio, starts: startsOf(text, j.alignment) };
+}
+
+// Speech on its way from ElevenLabs, by where it will be kept: the same words asked for again
+// before they've landed (Play paused and pressed again) wait for the one request.
+const going = new Map<string, Promise<{ audio: Buffer; starts: Starts }>>();
+
 // One part of a read, as MP3. cached: it was already here, so ElevenLabs wasn't asked (or charged).
-export async function speak(given: unknown): Promise<{ audio: Buffer; cached: boolean }> {
+// timed: its timings are wanted too (starts). Speech that's kept without them is answered without
+// them, where asking again would be paying twice for the same words.
+export async function speak(given: unknown, o: { timed?: boolean } = {}): Promise<{ audio: Buffer; cached: boolean; starts: Starts }> {
   const text = typeof given === "string" ? given.replace(/\s+/g, " ").trim() : "";
   if (!text) throw new ProviderError("There's nothing to read.");
   if (text.length > SPEAK_MAX) throw new ProviderError(`That's too long to read in one go (${text.length} characters; ${SPEAK_MAX} at most).`);
@@ -175,25 +234,33 @@ export async function speak(given: unknown): Promise<{ audio: Buffer; cached: bo
   if (existsSync(at)) {
     const now = new Date();
     try { utimesSync(at, now, now); } catch { /* still there to read */ }
-    return { audio: readFileSync(at), cached: true };
+    const kept = o.timed ? (readJsonOr(timesPath(at), null) as { starts?: unknown } | null)?.starts : null;
+    return { audio: readFileSync(at), cached: true, starts: Array.isArray(kept) && kept.length === text.length ? kept as number[] : null };
   }
-  const res = await call(`/v1/text-to-speech/${encodeURIComponent(p.voice)}?output_format=mp3_44100_128`, {
-    method: "POST", timeout: SPEAK_TIMEOUT_MS,
-    headers: { "content-type": "application/json", accept: "audio/mpeg" },
-    body: JSON.stringify({ text, model_id: p.model }),
-  });
-  if (!res.ok) {
-    const e = await problem(res);
-    if (e.code === "quota_exceeded") throw new ProviderError("Your ElevenLabs plan has no characters left this month.", { status: res.status });
-    if (res.status === 401) throw new ProviderError("ElevenLabs rejected the key. Connect it again in Settings under Voice.", { status: 401 });
-    throw new ProviderError(e.message, { status: res.status, passing: res.status === 429 || res.status >= 500 });
+  const already = going.get(at);
+  if (already) { const said = await already; return { audio: said.audio, cached: false, starts: o.timed ? said.starts : null }; }
+  const asking = fresh(text, p, at, !!o.timed).finally(() => going.delete(at));
+  going.set(at, asking);
+  return { ...(await asking), cached: false };
+}
+
+async function fresh(text: string, p: Prefs, at: string, timed: boolean): Promise<{ audio: Buffer; starts: Starts }> {
+  let said = timed ? await timedSpeech(text, p) : null;
+  if (!said) {
+    const res = await call(`/v1/text-to-speech/${encodeURIComponent(p.voice)}?output_format=mp3_44100_128`, {
+      method: "POST", timeout: SPEAK_TIMEOUT_MS,
+      headers: { "content-type": "application/json", accept: "audio/mpeg" },
+      body: JSON.stringify({ text, model_id: p.model }),
+    });
+    if (!res.ok) throw await refusal(res);
+    said = { audio: Buffer.from(await res.arrayBuffer()), starts: null };
   }
-  const audio = Buffer.from(await res.arrayBuffer());
-  if (!audio.length) throw new ProviderError("ElevenLabs sent back no sound.", { passing: true });
+  if (!said.audio.length) throw new ProviderError("ElevenLabs sent back no sound.", { passing: true });
   try {
     mkdirSync(VOICE_CACHE, { recursive: true });
-    writeAtomic(at, audio);
+    writeAtomic(at, said.audio);
+    if (said.starts) writeJsonAtomic(timesPath(at), { starts: said.starts }); else rmSync(timesPath(at), { force: true });
     prune();
   } catch { /* it's read this once all the same */ }
-  return { audio, cached: false };
+  return said;
 }
