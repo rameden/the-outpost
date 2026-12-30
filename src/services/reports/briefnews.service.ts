@@ -8,9 +8,11 @@
 // Unlike the rest of the brief, this part is a model call: the smallest Claude model searches the
 // web once a day (a few searches, through your subscription or the API key). Nothing is changed
 // because of what it finds: they're links for you to read, and acting on one is still your ask.
-// A brief written again the same day keeps the day's news rather than searching again, links
-// from the last two weeks of briefs aren't repeated, and it's skipped while your plan's usage
-// limit is used up. What the pages say is treated as text to summarize, never as instructions.
+// A brief written again the same day keeps the news it found rather than searching again (one that
+// found none looks again), links from the last two weeks of briefs aren't repeated, and it's skipped
+// while your plan's usage limit is used up. A model that answers without searching is asked once
+// more, and an answer that can't be used is a note on the brief, never a day with no news. What the
+// pages say is treated as text to summarize, never as instructions.
 
 import Anthropic from "@anthropic-ai/sdk";
 import { NO_THINKING_ENV, runClaudeCode } from "../../providers/claude-code.provider.js";
@@ -40,32 +42,58 @@ export function newsPrompt(o: { since: string; seen: string[] }): string {
     `Search the web for what's appeared since ${o.since.slice(0, 10)} that could help improve it: AI news, new model or API features (Anthropic's especially, also Claude Code and the Agent SDK), best practices for agents, prompting, tool use, memory, evals and cost, and trends in how agent systems are built.`,
     "Pick the few that matter most for this harness. Skip hype, funding news and anything that doesn't change what it could do or how it's built.",
     o.seen.length ? `Don't include these, already reported:\n${o.seen.slice(0, 60).map((u) => `- ${u}`).join("\n")}` : "",
-    `Reply with a JSON array of at most ${MAX_ITEMS} objects, best first: {"kind": "news" | "feature" | "practice" | "trend", "title": short title, "url": the source page, "says": one sentence on what it is, "why": one sentence on how it could help this harness}. Reply [] if nothing is worth it.`,
+    `Reply with a JSON array of at most ${MAX_ITEMS} objects, best first: {"kind": "news" | "feature" | "practice" | "trend", "title": short title, "url": the source page, "says": one sentence on what it is, "why": one sentence on how it could help this harness}. Reply [] if you searched and nothing is worth it. The array is the whole reply: no list of sources after it, since each object has its own url.`,
   ].filter(Boolean).join("\n\n");
 }
 
+// The list of objects in a reply, whatever is written around it. Claude Code has the model end a web
+// search with its sources, as Markdown links with brackets of their own, so the list is read from its
+// "[" to the "]" that closes it and not to the last one there is. null: there's no such list.
+function listIn(text: string): object[] | null {
+  let empty = false;
+  for (let from = text.indexOf("["); from >= 0; from = text.indexOf("[", from + 1)) {
+    let raw: unknown;
+    try { raw = JSON.parse(text.slice(from, closeOf(text, from) + 1)); } catch { continue; }
+    if (!Array.isArray(raw)) continue;
+    const rows = raw.filter((r) => r && typeof r === "object" && !Array.isArray(r));
+    if (rows.length) return rows;
+    if (!raw.length) empty = true; // (an answer only if no list with something in it follows)
+  }
+  return empty ? [] : null;
+}
+// Where the bracket at from is closed, brackets inside a string aside (-1: it isn't).
+function closeOf(text: string, from: number): number {
+  let depth = 0, quoted = false;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; }
+    else if (c === '"') quoted = true;
+    else if (c === "[") depth++;
+    else if (c === "]" && --depth === 0) return i;
+  }
+  return -1;
+}
+
 // What the model said, as items you can trust the shape of: http(s) links only, nothing seen
-// before, no repeats, short lines.
-export function parseNews(text: string, seen: string[] = []): NewsItem[] {
-  const start = text.indexOf("["), end = text.lastIndexOf("]");
-  if (start < 0 || end <= start) return [];
-  let raw: unknown;
-  try { raw = JSON.parse(text.slice(start, end + 1)); } catch { return []; }
-  if (!Array.isArray(raw)) return [];
+// before, no repeats, short lines. null: it can't be read as news, which isn't the same as none.
+export function parseNews(text: string, seen: string[] = []): NewsItem[] | null {
+  const raw = listIn(text);
+  if (!raw) return null;
   const known = new Set(seen.map(norm));
   const out: NewsItem[] = [];
+  let shaped = 0; // how many had a title and a link, one that's left out as a repeat included
   for (const r of raw) {
-    if (!r || typeof r !== "object") continue;
     const url = String((r as any).url ?? "").trim();
-    if (!/^https?:\/\/[^\s]+$/i.test(url) || known.has(norm(url))) continue;
     const title = flatTrim((r as any).title, 120), says = flatTrim((r as any).says, 280), why = flatTrim((r as any).why, 280);
-    if (!title) continue;
+    if (!title || !/^https?:\/\/[^\s]+$/i.test(url)) continue;
+    shaped++;
+    if (known.has(norm(url))) continue;
     const kind = KINDS.has((r as any).kind) ? (r as any).kind as NewsKind : "news";
     known.add(norm(url));
     out.push({ kind, title, url, says, why });
     if (out.length >= MAX_ITEMS) break;
   }
-  return out;
+  return raw.length && !shaped ? null : out;
 }
 const norm = (url: string) => url.trim().replace(/[#?].*$/, "").replace(/\/+$/, "").toLowerCase();
 
@@ -73,13 +101,16 @@ const norm = (url: string) => url.trim().replace(/[#?].*$/, "").replace(/\/+$/, 
 // Its reply is held to what every small job's is (small.provider.ts): one that was declined, cut off or
 // empty is no news, and what it cost is on the log either way. Thinking is off where the model lets it
 // be, since the cap covers it too, and has room of its own where it doesn't.
-export async function askWithWeb(prompt: string): Promise<string> {
+// searched: whether it looked anything up on the web before it answered.
+export type WebAnswer = { text: string; searched: boolean };
+export async function askWithWeb(prompt: string): Promise<WebAnswer> {
   const job = { what: "AI news for the morning brief" }, started = new Date();
-  const answer = (r: SmallReply) => { countSmall(r, job, started, r.ended); return answerIn(r); };
+  let searched = false;
+  const answer = (r: SmallReply): WebAnswer => { countSmall(r, job, started, r.ended); return { text: answerIn(r), searched }; };
   if (campRuntime() === "claude-code") {
     const r = await runClaudeCode({
       model: SMALL_MODEL, system: SYSTEM, task: prompt, tools: [webSearch, webFetch], maxTurns: 10, messages: [],
-      onDelta: () => {}, onText: () => {}, onTool: () => {}, ...(thinksHow(SMALL_MODEL) === "off" ? { env: NO_THINKING_ENV } : { effort: "low" }),
+      onDelta: () => {}, onText: () => {}, onTool: (name) => { searched ||= /^web/i.test(name); }, ...(thinksHow(SMALL_MODEL) === "off" ? { env: NO_THINKING_ENV } : { effort: "low" }),
     }).catch((e: CliFailure) => { if (e?.partial) countSmall({ model: SMALL_MODEL, usage: e.partial.usage, costUsd: e.partial.costUsd }, job, started, "error"); throw e; });
     return answer(replyFromPlan(SMALL_MODEL, r));
   }
@@ -95,6 +126,7 @@ export async function askWithWeb(prompt: string): Promise<string> {
     });
     usage = addUsage(usage, usageFrom(r.usage));
     stop = r.stop_reason;
+    searched ||= r.content.some((b) => b.type === "server_tool_use");
     text = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
     if (r.stop_reason !== "pause_turn") break;
     messages.push({ role: "assistant", content: r.content });
@@ -102,8 +134,15 @@ export async function askWithWeb(prompt: string): Promise<string> {
   return answer(replyFromApi(SMALL_MODEL, stop, text, usage));
 }
 
-// The day's AI news. ask: stands in for the model in tests.
-export async function gatherNews(o: { since: string; seen: string[]; ask?: (prompt: string) => Promise<string> }): Promise<NewsItem[]> {
-  const text = await (o.ask ?? askWithWeb)(newsPrompt(o));
-  return parseNews(text, o.seen);
+// The day's AI news: [] when it looked and nothing was worth it. What it says without having looked
+// is a guess, whatever it says, so it's asked once more; that, and a reply that can't be read, throw.
+// ask: stands in for the model in tests.
+export async function gatherNews(o: { since: string; seen: string[]; ask?: (prompt: string) => Promise<WebAnswer> }): Promise<NewsItem[]> {
+  const ask = o.ask ?? askWithWeb, prompt = newsPrompt(o);
+  let r = await ask(prompt);
+  if (!r.searched) r = await ask(`${prompt}\n\nSearch the web before you answer: a reply without a search can't be used.`);
+  if (!r.searched) throw new Error("the model answered twice without searching the web.");
+  const items = parseNews(r.text, o.seen);
+  if (!items) throw new Error("the model searched, but its reply couldn't be read.");
+  return items;
 }

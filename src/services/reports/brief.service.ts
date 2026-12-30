@@ -286,11 +286,12 @@ async function todaysEvents(from: Date): Promise<Brief["calendar"] | null> {
 }
 
 // The day's AI news, when you've turned it on (null: it's off, or couldn't be had). A brief
-// written again the same day keeps the news it already found, rather than searching again.
+// written again the same day keeps the news it already found, rather than searching again; one that
+// found none looks again.
 async function briefNews(now: Date, d: Drive, read: ((since: string, seen: string[]) => Promise<NewsItem[]>) | undefined, notes: string[]): Promise<NewsItem[] | null> {
   if (!d.briefNews) return null;
   const today = readBrief(dayOf(now));
-  if (today?.news) return today.news;
+  if (today?.news?.length) return today.news;
   if (!read && pausedUntil(now.getTime(), SMALL_MODEL)) { notes.push("AI news was skipped: your plan's usage limit is used up for now."); return null; }
   const past = briefDays(NEWS_SEEN_DAYS).map(readBrief).filter((b): b is Brief => !!b);
   const seen = past.flatMap((b) => (b.news ?? []).map((x) => x.url));
