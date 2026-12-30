@@ -17,12 +17,12 @@ import { existsSync } from "node:fs";
 import { emit } from "../run/events.service.js";
 import { startBeside, stopBeside } from "../run/queue.service.js";
 import { findLink, type Link } from "../projects/links.service.js";
-import { history, noteWalk } from "../projects/conversations.service.js";
+import { history, noteWalk, projectOf } from "../projects/conversations.service.js";
 import { askGit, checked, defaultBranches, git } from "../projects/repos.service.js";
 import { isConfidential, webAccessOf } from "../run/webaccess.service.js";
 import { isPaused } from "../../stores/pause.store.js";
 import { pauseMessage, pausedUntil } from "../../stores/limits.store.js";
-import { turnsOf } from "../../stores/threads.store.js";
+import { allTurns, turnsOf } from "../../stores/threads.store.js";
 import { allKept, dropKept, dropOthers, keepWalkthrough, keptAt, keptFor, placeKey } from "../../stores/walkthroughs.store.js";
 import { isGitCut } from "../../utils/gitrun.js";
 import { refuse } from "../../utils/http.js";
@@ -33,13 +33,33 @@ import { MAX_READ_TOKENS, estimateOf, writeStops, type Commit } from "./stops.se
 
 /** A work folder, as the page names one: a linked folder by name, and the worktree of it. */
 export type At = { link: string; path: string };
-type Place = { link: Link; folder: string; branch: string; head: string; base: string; project?: string };
+type Place = { link: Link; folder: string; branch: string; head: string; base: string };
 
-// The project a folder's code belongs to, for where it may be sent and whose budget it's on: a
-// confidential project that links it before any other, since its rule is the stricter.
-function projectOfLink(link: string): string | undefined {
-  const mine = history().projects.filter((p) => p.links?.includes(link));
-  return (mine.find((p) => isConfidential(webAccessOf(p.id))) ?? mine[0])?.id;
+// The project a folder's code belongs to, for where it may be sent and whose budget it's on. The
+// projects that link the folder, and the project of every conversation whose work is in it: one that
+// worked in this worktree (or left a branch in it), or brought the linked folder in. A conversation
+// can work in a folder its project doesn't link, and its code is that project's all the same. A
+// confidential one before any other, since its rule is the stricter.
+// asking: the conversation it was asked for in, whose project counts whether or not it worked here.
+function projectOfPlace(p: Pick<Place, "link" | "folder">, asking?: string): string | undefined {
+  const link = p.link.name, here = canon(p.folder);
+  const { projects, conversations } = history();
+  const mine = projects.filter((x) => x.links?.includes(link)).map((x) => x.id);
+  const paths = new Map<string, boolean>(); // (each folder a run worked in is looked up once)
+  const same = (path: string | undefined) => {
+    if (!path) return false;
+    let is = paths.get(path);
+    if (is === undefined) paths.set(path, (is = path === p.folder || canon(path) === here));
+    return is;
+  };
+  const worked = new Set<string>();
+  for (const t of allTurns()) {
+    if (same(t.workspaces?.[link]?.path) || t.leftAt?.some((l) => l.link === link && same(l.path))) worked.add(projectOf(t.thread).id);
+  }
+  for (const c of conversations) if (c.links?.includes(link)) worked.add(c.project);
+  if (asking) worked.add(projectOf(asking).id);
+  const all = [...mine, ...worked];
+  return all.find((id) => isConfidential(webAccessOf(id))) ?? all[0];
 }
 
 // Where the folder is now: its branch, that branch's commit, and where it left the default branch.
@@ -67,7 +87,7 @@ async function placeAt(at: At): Promise<Place> {
   }
   if (!base) throw refuse(409, "This repository has no main or master branch to compare the branch with.");
   if (base === head) throw refuse(409, `${branch} has no commits of its own yet, so there's nothing to walk through.`);
-  return { link, folder, branch, head, base, project: projectOfLink(link.name) };
+  return { link, folder, branch, head, base };
 }
 
 // ---------- The facts, kept for a moment ----------
@@ -135,15 +155,16 @@ export const walkStatus = async (at: At): Promise<WalkStatus> => saidOf(await pl
 export async function walkEstimate(at: At): Promise<WalkEstimate & { branch: string; head: string; kept: boolean; tooLarge: boolean }> {
   const p = await placeAt(at);
   const { facts, commits } = await factsOf(p);
-  const est = estimateOf(facts, commits, p.project);
+  const est = estimateOf(facts, commits, projectOfPlace(p));
   return { ...est, branch: p.branch, head: p.head, kept: !!keptAt(p.folder, p.branch, p.head), tooLarge: est.tokens > MAX_READ_TOKENS };
 }
 
 const changed = () => emit({ type: "changed", what: "walkthrough" });
 
 /** Build the walkthrough of the folder's branch as it is now. It's under way when this returns (or
- *  already kept, and given back as it is). again: build it anew although this commit has one. */
-export async function buildWalkthrough(at: At, o: { again?: boolean } = {}): Promise<WalkStatus> {
+ *  already kept, and given back as it is). again: build it anew although this commit has one.
+ *  thread: the conversation it was asked for in, when there is one. */
+export async function buildWalkthrough(at: At, o: { again?: boolean; thread?: string } = {}): Promise<WalkStatus> {
   const p = await placeAt(at);
   const key = keyOf(p), place = placeKey(p.folder, p.branch);
   const now = going.get(place);
@@ -159,11 +180,14 @@ export async function buildWalkthrough(at: At, o: { again?: boolean } = {}): Pro
     try {
       const { facts, commits } = await factsOf(p);
       if (signal.aborted) throw new Error("stopped"); // (stopped while the facts were read: no model is asked)
-      const estimate = estimateOf(facts, commits, p.project);
+      // (Whose it is, as things stand when the model is about to be asked: a project made confidential
+      // since the build was asked for is gone by.)
+      const project = projectOfPlace(p, o.thread);
+      const estimate = estimateOf(facts, commits, project);
       if (estimate.tokens > MAX_READ_TOKENS) throw new Error(`This change is too large to explain in one go: about ${estimate.tokens.toLocaleString("en-US")} tokens to read, and ${MAX_READ_TOKENS.toLocaleString("en-US")} is the most.`);
       const until = pausedUntil(Date.now(), estimate.model);
       if (until) throw new Error(`${pauseMessage(until, estimate.model)} A walkthrough can't be built until then.`);
-      const built = await writeStops({ id, facts, commits, size: estimate.size, model: estimate.model, project: p.project, signal });
+      const built = await writeStops({ id, facts, commits, size: estimate.size, model: estimate.model, project, signal });
       const w: Walkthrough = {
         ...built.stops, id, link: p.link.name, folder: p.folder, branch: p.branch, base: p.base, head: p.head, built: new Date().toISOString(),
         size: walkSize({ ...sizeOf(facts), stops: built.stops.stops.length }), facts, checked: built.checked, failed: built.failed, estimate,
@@ -187,7 +211,7 @@ export async function buildWalkthrough(at: At, o: { again?: boolean } = {}): Pro
 
 /** The same, waited for: where the branch stands once whatever is building has ended (the terminal's
  *  /walkthrough, which has no page to hear that it's done). */
-export async function builtWalkthrough(at: At, o: { again?: boolean } = {}): Promise<WalkStatus> {
+export async function builtWalkthrough(at: At, o: { again?: boolean; thread?: string } = {}): Promise<WalkStatus> {
   const first = await buildWalkthrough(at, o);
   if (first.state !== "building") return first;
   const p = await placeAt(at);
