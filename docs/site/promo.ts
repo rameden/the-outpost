@@ -25,7 +25,7 @@ export const PROMO: Promo = {
       film: {
         file: "ground-to-sky.html",
         title: "Ground to Sky, a film of Outpost",
-        said: "A film that follows one ask through Outpost, played as you scroll. You claim your ground and your outpost starts on your own machine. The camera lifts, and its {crew} sits in orbit round a planner. You ask for something once. It becomes a plan that waits for your OK. The {crew} sets out on several pieces of work at once, with a specialist for the hardest. A reviewer checks what changed, and nothing leaves without your click. What the {crew} learns becomes a sky of memories, and a router picks the model that fits each task. It ends on the Outpost mark, with the names of all {#crew} of the {crew} under it.",
+        said: "A film that follows one ask through Outpost, played as you scroll. You claim your ground and your outpost starts on your own machine. The camera lifts, and its {crew} sits in orbit round a planner. You ask for something once. It becomes a plan that waits for your OK. The {crew} sets out on several pieces of work at once, with a specialist for the hardest. A reviewer checks what changed, and what leaves is your call. What the {crew} learns becomes a sky of memories, and a router picks the model that fits each task. It ends on the Outpost mark, with the names of all {#crew} of the {crew} under it.",
         skip: { text: "Skip the film", to: "#beats" },
         own: "The film",
       },
