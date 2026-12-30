@@ -523,12 +523,12 @@ test("a confidential project's settings: a switch for each remote connector, sav
   expect(use("chat").checked).toBe(true);
   fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
-  expect(posts.find((p) => p.path === "/api/history")!.body.settings).toEqual({ web: "careful", connectors: ["chat"] });
+  expect(posts.find((p) => p.path === "/api/history")!.body.settings).toEqual({ web: "careful", connectors: { chat: "chat.example.com" } });
   first.unmount();
 
   // One that's on shows on, and the project's page names it. With the web on or off there's no row, and no list is sent.
   posts.length = 0;
-  const withChat = { ...HISTORY.projects[1], settings: { web: "careful" as const, connectors: ["chat"] } };
+  const withChat = { ...HISTORY.projects[1], settings: { web: "careful" as const, connectors: { chat: "chat.example.com" } } };
   const second = render(<ProjectDialog S={S} project={withChat} onClose={() => {}} onSaved={onSaved} />);
   fireEvent.click(within(dialog()).getByRole("button", { name: /^Defaults for this project/ }));
   await vi.waitFor(() => expect(use("chat").checked).toBe(true));
@@ -539,8 +539,19 @@ test("a confidential project's settings: a switch for each remote connector, sav
   expect(posts.find((p) => p.path === "/api/history")!.body.settings).toEqual({ web: "off" });
   second.unmount();
 
+  // One that's reached somewhere else since shows off, and switching it on says where it's reached now.
+  posts.length = 0;
+  const moved = render(<ProjectDialog S={S} project={{ ...withChat, settings: { web: "careful", connectors: { chat: "old.example.com" } } }} onClose={() => {}} onSaved={onSaved} />);
+  fireEvent.click(within(dialog()).getByRole("button", { name: /^Defaults for this project/ }));
+  await vi.waitFor(() => expect(use("chat").checked).toBe(false));
+  fireEvent.click(use("chat"));
+  fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(posts.some((p) => p.path === "/api/history")).toBe(true));
+  expect(posts.find((p) => p.path === "/api/history")!.body.settings).toEqual({ web: "careful", connectors: { chat: "chat.example.com" } });
+  moved.unmount();
+
   // From another machine: one that's on can be switched off, and one that's off stays off.
-  const third = render(<ProjectDialog S={{ ...S, here: false } as CampState} project={{ ...withChat, settings: { web: "careful", connectors: ["chat"] } }} onClose={() => {}} onSaved={onSaved} />);
+  const third = render(<ProjectDialog S={{ ...S, here: false } as CampState} project={{ ...withChat, settings: { web: "careful", connectors: { chat: "chat.example.com" } } }} onClose={() => {}} onSaved={onSaved} />);
   fireEvent.click(within(dialog()).getByRole("button", { name: /^Defaults for this project/ }));
   await vi.waitFor(() => expect(use("chat").disabled).toBe(false));
   expect(dialog().textContent).toContain("switched on only on the camp's own machine");

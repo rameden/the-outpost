@@ -95,7 +95,9 @@ test("a confidential project that doesn't use Slack's server takes nothing of it
   assert.equal(heldFrom(careful), undefined);
   assert.match(heldFrom(off)!, /Web access is Off/);
   entry();
-  updateProject(careful, { settings: { web: "careful", connectors: ["slack"] } });
+  updateProject(careful, { settings: { web: "careful", connectors: { slack: "elsewhere.example.com" } } });
+  assert.match(heldFrom(careful)!, /confidential and doesn't use slack/, "switched on for where it was reached before");
+  updateProject(careful, { settings: { web: "careful", connectors: { slack: new URL(slack.url).host } } });
   assert.equal((await read({ channel: "C01HARB0UR", ts: LONE_TS, project: careful })).replies, 0);
 });
 

@@ -131,7 +131,7 @@ test("a remote server says plainly whether it's used in confidential projects; a
   cleanup();
   // The card names the confidential projects that switched it on in their own settings.
   const switched = withChanges();
-  switched.history = { projects: [{ id: "p1", name: "Secret work", settings: { web: "careful", connectors: ["github"] } }, { id: "p2", name: "Shut", settings: { web: "off" } }], conversations: [] };
+  switched.history = { projects: [{ id: "p1", name: "Secret work", settings: { web: "careful", connectors: { github: "mcp.example.com" } } }, { id: "p3", name: "Older work", settings: { web: "careful", connectors: { github: "old.example.com" } } }, { id: "p2", name: "Shut", settings: { web: "off" } }], conversations: [] };
   show("connectors", switched);
   expect(card("github").textContent).toContain("Switched on in Secret work.");
   expect(card("wiki").textContent).not.toContain("Switched on in");

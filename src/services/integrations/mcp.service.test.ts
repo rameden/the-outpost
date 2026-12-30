@@ -383,25 +383,27 @@ test("a local server's tool, held by a run that began with the web on, is refuse
 
 test("a careful project uses a remote server its own settings switch on, and no other project does; one with the web off uses none, whatever it lists", async () => {
   const servers = (tools: any[]) => [...new Set(tools.map((t) => t.def.name.split("__")[1]))];
-  assert.deepEqual(connectorsFor("gate", "careful", false, ["outward"]), ["outward", "trusted", "inhouse", "offline"]);
-  assert.deepEqual(servers(await mcpToolsFor("gate", "careful", { trusted: ["outward"] })), ["outward", "trusted", "inhouse", "offline"]);
-  assert.deepEqual(connectorsFor("gate", "careful", false, ["claims", "no such server"]), ["trusted", "inhouse", "offline", "claims"]);
-  assert.deepEqual(connectorsFor("gate", "off", false, ["outward", "trusted"]), ["offline"], "off stays off");
-  assert.deepEqual(servers(await mcpToolsFor("gate", "off", { trusted: ["outward"] })), ["offline"]);
+  const at = new URL(older.url).host, on = (...names: string[]) => Object.fromEntries(names.map((n) => [n, at]));
+  assert.deepEqual(connectorsFor("gate", "careful", false, on("outward")), ["outward", "trusted", "inhouse", "offline"]);
+  assert.deepEqual(connectorsFor("gate", "careful", false, { outward: "elsewhere.example.com" }), ["trusted", "inhouse", "offline"], "one switched on for another address isn't");
+  assert.deepEqual(servers(await mcpToolsFor("gate", "careful", { trusted: on("outward") })), ["outward", "trusted", "inhouse", "offline"]);
+  assert.deepEqual(connectorsFor("gate", "careful", false, on("claims", "no such server")), ["trusted", "inhouse", "offline", "claims"]);
+  assert.deepEqual(connectorsFor("gate", "off", false, on("outward", "trusted")), ["offline"], "off stays off");
+  assert.deepEqual(servers(await mcpToolsFor("gate", "off", { trusted: on("outward") })), ["offline"]);
   // The project's settings are where the list is kept, and a run goes by them as they are now.
   const { addProject, updateProject } = await import("../projects/conversations.service.ts");
   const { withExpedition } = await import("../run/context.service.ts");
   const { trustedHere, trustedIn, webAccess } = await import("../run/webaccess.service.ts");
-  const project = addProject({ name: "Careful, with one", settings: { web: "careful", connectors: ["outward"] } }).id, other = addProject({ name: "Careful, with none", settings: { web: "careful" } }).id;
-  assert.deepEqual([trustedIn(project), trustedIn(other), trustedIn(undefined), trustedHere()], [["outward"], [], [], []]);
+  const project = addProject({ name: "Careful, with one", settings: { web: "careful", connectors: on("outward") } }).id, other = addProject({ name: "Careful, with none", settings: { web: "careful" } }).id;
+  assert.deepEqual([trustedIn(project), trustedIn(other), trustedIn(undefined), trustedHere()], [on("outward"), {}, {}, {}]);
   await withExpedition({ id: "careful-with-one", project }, async () => {
     const tools = await mcpToolsFor("gate", webAccess(), { trusted: trustedHere() });
     const list = () => tools.find((t: any) => t.def.name === "mcp__outward__list_things")!.run!({} as any);
     assert.doesNotMatch(String(await list()), /Not run/);
     updateProject(project, { settings: { web: "careful" } } as any);
     assert.match(String(await list()), /Not run: this project's settings were changed since this run began, and outward isn't used in it as it's set now\./);
-    updateProject(project, { settings: { web: "off", connectors: ["outward"] } } as any);
-    assert.deepEqual(trustedHere(), [], "a list sent with the web off isn't kept");
+    updateProject(project, { settings: { web: "off", connectors: on("outward") } } as any);
+    assert.deepEqual(trustedHere(), {}, "a list sent with the web off isn't kept");
     assert.match(String(await list()), /Not run/);
   });
   await withExpedition({ id: "careful-with-none", project: other }, async () => {
