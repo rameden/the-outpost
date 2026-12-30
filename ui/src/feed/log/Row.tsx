@@ -29,7 +29,7 @@ export type RowProps = {
   children?: ReactNode; // what the open row shows
 };
 
-export function Row({ who, ...row }: RowProps) {
+export function Row({ who, what, ...row }: RowProps) {
   const crew = crewId(who) as Crew | undefined;
-  return <QuestRow {...row} who={who ? nameNow(who) : ""} crew={crew} crewClass={crew ? undefined : cClass(who) || undefined} />;
+  return <QuestRow {...row} what={<span className="lg-what">{what}</span>} who={who ? nameNow(who) : ""} crew={crew} crewClass={crew ? undefined : cClass(who) || undefined} />;
 }
