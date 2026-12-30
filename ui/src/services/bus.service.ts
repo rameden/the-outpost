@@ -68,6 +68,8 @@ export const MENU_BROWSER = "outpost:menu-browser";
 
 // A side thread changed (a side question was asked, answered or added to its conversation): the Side panel reads it again.
 export const SIDE_CHANGED = "camp:side-changed";
+// A walkthrough started building or ended (in this tab or another): every card on show reads where its own stands again (walkthrough/walks.ts).
+export const WALK_CHANGED = "camp:walk-changed";
 
 // Something happened in the camp that a decoration's visitor may drop by about (a Moment,
 // visitors/visit.ts), as its detail. Said by camp.service.ts as

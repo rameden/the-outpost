@@ -17,16 +17,17 @@ import { existsSync } from "node:fs";
 import { emit } from "../run/events.service.js";
 import { startBeside, stopBeside } from "../run/queue.service.js";
 import { findLink, type Link } from "../projects/links.service.js";
-import { history } from "../projects/conversations.service.js";
+import { history, noteWalk } from "../projects/conversations.service.js";
 import { askGit, checked, defaultBranches, git } from "../projects/repos.service.js";
 import { isConfidential, webAccessOf } from "../run/webaccess.service.js";
 import { isPaused } from "../../stores/pause.store.js";
 import { pauseMessage, pausedUntil } from "../../stores/limits.store.js";
+import { turnsOf } from "../../stores/threads.store.js";
 import { allKept, dropKept, dropOthers, keepWalkthrough, keptAt, keptFor, placeKey } from "../../stores/walkthroughs.store.js";
 import { isGitCut } from "../../utils/gitrun.js";
 import { refuse } from "../../utils/http.js";
 import { canon } from "../../utils/platform.js";
-import { sizeOf, walkSize, type Facts, type WalkEstimate, type WalkStatus, type Walkthrough } from "../../shared/walkthrough.js";
+import { sizeOf, walkSize, type Facts, type WalkEstimate, type WalkStatus, type Walked, type Walkthrough } from "../../shared/walkthrough.js";
 import { changeFacts } from "./facts.service.js";
 import { MAX_READ_TOKENS, estimateOf, writeStops, type Commit } from "./stops.service.js";
 
@@ -100,7 +101,7 @@ function factsOf(p: Place): Promise<Read> {
 // One build at a time for a folder's branch, whatever commit it's of: a build asked for at a new
 // commit ends the one before it. A commit whose last build came to nothing, and why, is kept until
 // the next build of it or a restart.
-type Going = { id: string; head: string; folder: string };
+type Going = { id: string; head: string; folder: string; ended: Promise<void> };
 const going = new Map<string, Going>();    // a folder's branch (placeKey) → its build
 const came = new Map<string, string>();    // a commit (keyOf) → why its last build came to nothing
 const keyOf = (p: Pick<Place, "folder" | "branch" | "head">) => `${placeKey(p.folder, p.branch)}-${p.head}`;
@@ -117,9 +118,17 @@ function statusOf(p: Place): WalkStatus {
   return { state: shown ? stateOf(shown) : "none", ...said };
 }
 
+// What's said of a place to whoever asked: where it stands, and how many files in the folder have
+// edits nobody committed (a walkthrough explains commits, so those aren't in it, and it says so).
+// (Where it stands is read before git is asked: a build just started is said to be building, however quick it is.)
+async function saidOf(p: Place, stands: WalkStatus = statusOf(p)): Promise<WalkStatus> {
+  const loose = (await askGit(p.folder, ["status", "--porcelain"]).catch(() => "")).split("\n").filter((l) => l.trim()).length;
+  return { ...stands, ...(loose ? { uncommitted: loose } : {}) };
+}
+
 /** Where the folder's branch stands: no walkthrough, one building, one kept (checked or not), and
  *  whether the one given explains an earlier commit than the branch is at. */
-export const walkStatus = async (at: At): Promise<WalkStatus> => statusOf(await placeAt(at));
+export const walkStatus = async (at: At): Promise<WalkStatus> => saidOf(await placeAt(at));
 
 /** How big a build would be, before anyone asks for it: the facts' counts and a rough token count.
  *  `kept`: this commit has one already, so asking costs nothing. `tooLarge`: it wouldn't be built. */
@@ -138,11 +147,12 @@ export async function buildWalkthrough(at: At, o: { again?: boolean } = {}): Pro
   const p = await placeAt(at);
   const key = keyOf(p), place = placeKey(p.folder, p.branch);
   const now = going.get(place);
-  if (now?.head === p.head || (!o.again && keptAt(p.folder, p.branch, p.head))) return statusOf(p);
+  if (now?.head === p.head || (!o.again && keptAt(p.folder, p.branch, p.head))) return saidOf(p);
   if (isPaused()) throw refuse(409, "Everything is paused, walkthroughs too. /resume to carry on.");
   if (now) stopBeside(now.id); // the branch has moved on since that one was asked for: it would be behind when it's done
   const id = randomUUID();
-  going.set(place, { id, head: p.head, folder: canon(p.folder) });
+  let over = () => {};
+  going.set(place, { id, head: p.head, folder: canon(p.folder), ended: new Promise<void>((done) => { over = done; }) });
   came.delete(key);
   startBeside(async (signal) => {
     const started = new Date();
@@ -158,7 +168,8 @@ export async function buildWalkthrough(at: At, o: { again?: boolean } = {}): Pro
         ...built.stops, id, link: p.link.name, folder: p.folder, branch: p.branch, base: p.base, head: p.head, built: new Date().toISOString(),
         size: walkSize({ ...sizeOf(facts), stops: built.stops.stops.length }), facts, checked: built.checked, failed: built.failed, estimate,
         took: { model: built.model, seconds: Math.round((Date.now() - started.getTime()) / 1000), asks: built.asks,
-          input: built.usage.input + built.usage.cacheRead + built.usage.cacheWrite, output: built.usage.output, costUsd: built.costUsd },
+          input: built.usage.input + built.usage.cacheRead + built.usage.cacheWrite, output: built.usage.output, costUsd: built.costUsd,
+          ...(built.firstFailed?.length ? { firstFailed: built.firstFailed } : {}) },
       };
       keepWalkthrough(w);
       dropOthers(p.folder, p.branch, p.head, started.toISOString()); // (never one built since this began)
@@ -166,11 +177,58 @@ export async function buildWalkthrough(at: At, o: { again?: boolean } = {}): Pro
       came.set(key, signal.aborted ? "It was stopped before it was built." : String((err as Error)?.message ?? err));
     } finally {
       if (going.get(place)?.id === id) going.delete(place);
+      over();
       changed();
     }
   }, id);
   changed();
-  return statusOf(p);
+  return saidOf(p);
+}
+
+/** The same, waited for: where the branch stands once whatever is building has ended (the terminal's
+ *  /walkthrough, which has no page to hear that it's done). */
+export async function builtWalkthrough(at: At, o: { again?: boolean } = {}): Promise<WalkStatus> {
+  const first = await buildWalkthrough(at, o);
+  if (first.state !== "building") return first;
+  const p = await placeAt(at);
+  await going.get(placeKey(p.folder, p.branch))?.ended;
+  return saidOf(p);
+}
+
+// ---------- A conversation's own ----------
+// /walkthrough, and the Walk through button, are about the branch a conversation's work is on: one
+// this outpost made for it. Which that is, and where the card it leaves sits.
+
+/** The folder whose branch a conversation's walkthrough is of: a worktree the camp made for it, or a
+ *  branch its runs made commits on elsewhere (Turn.leftAt). The first of them with something to walk
+ *  through; folder: only the one in this linked folder. Refuses, in a sentence, when there is none. */
+export async function placeOfConversation(thread: string, folder?: string): Promise<At> {
+  const turns = turnsOf(thread);
+  const worked = [...turns].reverse().find((t) => t.workspaces && Object.keys(t.workspaces).length)?.workspaces ?? {};
+  const made = Object.entries(worked).filter(([, w]) => w.created).map(([link, w]) => ({ link, path: w.path }));
+  const left = turns.flatMap((t) => t.leftAt ?? []).reverse().map((l) => ({ link: l.link, path: l.path }));
+  const seen = new Set<string>();
+  const all = [...made, ...left].filter((c) => (!folder || c.link === folder) && !seen.has(canon(c.path)) && !!seen.add(canon(c.path)));
+  if (!all.length) {
+    throw refuse(409, folder && [...made, ...left].length ? `This conversation made no branch in links/${folder}, so there's nothing there to walk through.`
+      : "There's nothing to walk through here: a walkthrough explains a branch this conversation's work made, and it has made none.");
+  }
+  let why: unknown;
+  for (const at of all) {
+    try { await placeAt(at); return at; } catch (e) { if (isGitCut(e)) throw e; why ??= e; }
+  }
+  throw why;
+}
+
+/** Keeps, on the conversation, that it asked for this folder's walkthrough, and the run its card
+ *  sits under (after: the conversation's latest when it isn't one of its runs). */
+export function keepWalk(thread: string, at: At, branch: string, after?: string): Walked | undefined {
+  const runs = turnsOf(thread).map((t) => t.expedition);
+  const under = after && runs.includes(after) ? after : runs.at(-1);
+  if (!under) return undefined;
+  const walk = noteWalk(thread, { link: at.link, path: at.path, branch, after: under });
+  if (walk) emit({ type: "changed", what: "history" });
+  return walk;
 }
 
 /** Stop whatever is being built in the folder. It's found by the folder alone, so a build can be
@@ -181,6 +239,29 @@ export async function stopWalkthrough(at: At): Promise<boolean> {
   let stopped = false;
   for (const g of going.values()) if (g.folder === folder && stopBeside(g.id)) stopped = true;
   return stopped;
+}
+
+// ---------- In plain words ----------
+
+/** A walkthrough as the terminal prints it: its stops in order, in plain words, with what's true
+ *  of it said first (unchecked, behind, uncommitted edits) and that a model wrote it said last. */
+export function walkText(s: WalkStatus): string {
+  const w = s.walkthrough;
+  if (!w) return s.state === "failed" ? `The walkthrough of ${s.branch} wasn't built: ${s.error}` : `No walkthrough of ${s.branch} is kept.`;
+  const out: string[] = [`${w.title}`, `${w.branch} at ${w.head.slice(0, 10)} · ${w.stops.length} ${w.stops.length === 1 ? "stop" : "stops"} · ${w.facts.files} ${w.facts.files === 1 ? "file" : "files"}, +${w.facts.added} −${w.facts.removed}`];
+  if (s.behind) out.push(`Behind: the branch is at ${s.head.slice(0, 10)} now, and this explains ${w.head.slice(0, 10)}.`);
+  if (s.error) out.push(`Building it again came to nothing: ${s.error}`);
+  if (!w.checked) out.push(`Unchecked: the stops didn't pass the check against the diff.`, ...w.failed.map((f) => `  - ${f}`));
+  if (w.checked && w.took.firstFailed?.length) out.push(`This is the model's second answer: its first failed the check on ${w.took.firstFailed.length} ${w.took.firstFailed.length === 1 ? "point" : "points"}.`);
+  if (s.uncommitted) out.push(`${s.uncommitted} uncommitted ${s.uncommitted === 1 ? "file isn't" : "files aren't"} in it: a walkthrough explains commits.`);
+  w.stops.forEach((stop, i) => {
+    out.push("", `${i + 1}. ${stop.title}`, stop.words);
+    if (stop.watch.length) out.push("Watch for:", ...stop.watch.map((x) => `  - ${x}`));
+    out.push(`Say: ${stop.say}`, `Check yourself: ${stop.check.q}`, `  ${stop.check.a}`);
+  });
+  if (w.notInStop.length) out.push("", "Not in a stop:", ...w.notInStop.map((n) => `  - ${n.file}: ${n.note}`));
+  out.push("", `A model's reading of the diff (${w.took.model}): the names are checked against the change, the sentences aren't.`);
+  return out.join("\n");
 }
 
 // ---------- Letting go ----------

@@ -17,6 +17,7 @@ import { newNote } from "../../stores/notes.store.ts";
 import type { Conversation, Project } from "../../types/camp.ts";
 import type { Need } from "../../utils/needs.ts";
 import { fillWords } from "../../utils/words.ts";
+import { walkThrough } from "../../walkthrough/walked.ts";
 import type { Navigation } from "./useNavigation.ts";
 import type { Panels } from "./usePanels.ts";
 
@@ -143,6 +144,11 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     velocity: (arg) => velocity(arg),
     // A side question: the Side panel opens on this conversation and asks it (feed/Side.tsx).
     btw: (arg) => { if (conversation) openSide(conversation.id, arg); else tell(store, "A side question is about a conversation: open one, or send a message first."); },
+    // The conversation's own branch, explained: its card goes under the latest run (walkthrough/walked.ts).
+    walkthrough: (arg) => {
+      if (!conversation) return tell(store, "A walkthrough explains the branch a conversation's work is on: open one that has made commits.");
+      walkThrough({ thread: conversation.id, folder: arg.trim().replace(/^links\//, "").replace(/\/$/, "") || undefined }).catch((e) => tell(store, errorText(e), true));
+    },
     week: (arg) => void weekReview(arg),
     prstudy: (arg) => void prStudy(arg),
   };

@@ -284,6 +284,7 @@ export type StopsBuilt = {
   checked: boolean;
   failed: string[];   // what the check found in the stops as kept, when it isn't checked
   asks: number;       // 1, or 2 when the first answer failed
+  firstFailed?: string[]; // what the check found in the first answer, when a second was asked for (in the page's words)
   model: string;      // what answered
   usage: Usage;
   costUsd: number;
@@ -323,11 +324,13 @@ export async function writeStops(o: { id: string; facts: Facts; commits: Commit[
   const firstFailed = first.stops ? checkStops(first.stops, o.facts, forModel) : [first.why];
   if (first.stops && !firstFailed.length) return { stops: settled(first.stops, o.facts), checked: true, failed: [], asks, model, usage, costUsd };
 
+  // What the first answer failed on, in the page's words: kept with the build whatever the second comes to.
+  const firstSaid = first.stops ? checkStops(first.stops, o.facts, forPage) : [first.why];
   const second = await ask(again(first.text, firstFailed));
   // The answer with less wrong with it is the one kept: a second go that came back worse (no stops
   // at all, say) doesn't take the place of a first with one thing to put right.
   const tried = [second.stops, first.stops].filter((s): s is Stops => s !== null).map((s) => ({ stops: s, failed: checkStops(s, o.facts, forPage) }));
   if (!tried.length) throw new Error("The model's answer couldn't be read as stops, twice. Nothing was kept.");
   const kept = tried.reduce((a, b) => (b.failed.length < a.failed.length ? b : a));
-  return { stops: settled(kept.stops, o.facts), checked: !kept.failed.length, failed: kept.failed, asks, model, usage, costUsd };
+  return { stops: settled(kept.stops, o.facts), checked: !kept.failed.length, failed: kept.failed, asks, firstFailed: firstSaid, model, usage, costUsd };
 }

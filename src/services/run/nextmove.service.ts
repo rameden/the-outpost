@@ -35,7 +35,13 @@ export type Place = {
   commits: number;    // on the branch, beyond the repository's default branch
   pull?: BranchPull | null; // null: there is none. Not there: that couldn't be told
 };
-type Move = { label: string; brief: string; size?: NextStep["size"]; tidy?: true };
+// walk: the move sends the branch somewhere it will be read (a push, a pull request), so a
+// walkthrough of it is offered beside the button first (services/walkthrough/): never in its way.
+type Move = { label: string; brief: string; size?: NextStep["size"]; tidy?: true; walk?: NextStep["walk"] };
+
+// Both moves that carry one are offered only for commits made in this conversation (ours), which is
+// the walkthrough's own rule: a branch this outpost made.
+const walkOf = (p: Place): NonNullable<NextStep["walk"]> => ({ link: p.link, path: p.path, branch: p.branch });
 
 function moveAt(p: Place): Move | undefined {
   const at = canon(p.path) === canon(p.root) ? `links/${p.link}/` : `${p.path} (a worktree of links/${p.link}/)`;
@@ -52,7 +58,7 @@ function moveAt(p: Place): Move | undefined {
   if (p.pull?.state === "CLOSED" || p.gone) return undefined;
   if (p.ahead) {
     if (p.behind || !p.ours) return undefined;
-    return { label: "Push", size: "small", brief:
+    return { label: "Push", size: "small", walk: walkOf(p), brief:
       `Push what's committed. ${on}, has ${plural(p.ahead, "commit")} that ${p.ahead === 1 ? "isn't" : "aren't"} on the remote yet.\n` +
       `- ${p.pushed ? "Push them to the branch it already goes to." : `It was never pushed: push it to origin under its own name, and set that as its upstream.`}\n` +
       `- Push what's there as it is: no new commit, amend, rebase or force. If the push is refused, stop and say why.\n` +
@@ -68,7 +74,7 @@ function moveAt(p: Place): Move | undefined {
       `- Don't push, and post nothing on GitHub.\nReport each comment with what was done about it, and the reply you'd post.` };
   }
   if (p.pull === null && p.pushed && !p.behind && p.commits && p.ours) {
-    return { label: "Open a PR", size: "small", brief:
+    return { label: "Open a PR", size: "small", walk: walkOf(p), brief:
       `Open a pull request. ${on}, is pushed (${plural(p.commits, "commit")}) and has none.\n` +
       `- Look for one first: if there is one by now, open nothing and give its link.\n` +
       `- Open it against the repository's default branch, with a title and description written from what's on the branch, by your pr-description skill and the repository's own conventions or template.\n` +
@@ -83,7 +89,7 @@ export function nextMove(places: readonly Place[]): NextStep | undefined {
   const work = all.filter((m) => !m.tidy);
   const [move, more] = work.length ? work : all;
   if (!move || more || !ROSTER.artificer) return undefined;
-  return { id: randomUUID(), who: "artificer", brief: move.brief, label: move.label, ...(move.size ? { size: move.size } : {}) };
+  return { id: randomUUID(), who: "artificer", brief: move.brief, label: move.label, ...(move.size ? { size: move.size } : {}), ...(move.walk ? { walk: move.walk } : {}) };
 }
 
 // Whether a reply leaves the user with a question: its last line asks one.

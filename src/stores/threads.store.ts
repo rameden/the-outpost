@@ -62,7 +62,7 @@ export type Turn = { thread: string; expedition: string; agent: string; direct: 
   // next: the one next step the Quartermaster offered at the end of this run, for the user to send
   // with a button (nextstep.service.ts), or the request a crew member you wrote to said was a
   // teammate's, offered to that teammate. carriedOut: the offered step this run was, sent that way.
-  next?: { id: string; who: string; brief: string; label: string; size?: "small" | "full" };
+  next?: { id: string; who: string; brief: string; label: string; size?: "small" | "full"; walk?: { link: string; path: string; branch: string } };
   carriedOut?: string;
   // leftAt: the branches this run made commits on in folders that aren't its conversation's own
   // worktree, and the commit each was left at: how a later turn knows them for its own (nextmove.service.ts).

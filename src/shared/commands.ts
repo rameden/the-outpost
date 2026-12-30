@@ -93,6 +93,7 @@ export const COMMAND_REGISTRY = [
   { name: "links", description: "The folders linked so far", category: "Folders & work", surfaces: ["cli"], busy: "dispatch" },
   { name: "unlink", args: "<name>", description: "Stop linking a folder (the folder itself is untouched)", category: "Folders & work", surfaces: ["cli"], busy: "reject" },
   { name: "project", aliases: ["projects"], args: "[name | off]", description: "List your projects, or work in one: its folders, notes, and defaults apply to what you send", category: "Folders & work", surfaces: ["cli"], busy: "dispatch" },
+  { name: "walkthrough", args: "[folder]", brief: "Walk through this branch", description: "Explain the branch this conversation's work is on before it's pushed, as stops: what the change is for, what to watch for and a line to say. Built once for a commit, then kept", category: "Folders & work", surfaces: ["cli", "ui"], busy: "dispatch" },
   { name: "worktree", args: "[<link> new [branch] | <link> <path> | <link> off]", description: "Work in a git worktree of a linked repo: a new one per request, or one you already have", category: "Folders & work", surfaces: ["cli"], busy: "dispatch" },
 
   // ---- Models & spend

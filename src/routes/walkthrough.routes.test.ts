@@ -91,6 +91,32 @@ test("the size, a build, and the walkthrough read back as JSON", async () => {
   assert.equal((await ask("GET", `/api/walkthrough/size?${where}`))[1].kept, true);
 });
 
+test("asked for in a conversation: the folder is its own branch, its card is kept on it, and one with no branch is refused in a sentence", async () => {
+  const { recordTurn } = await import("../stores/threads.store.ts");
+  const { history } = await import("../services/projects/conversations.service.ts");
+  const head = git("rev-parse", "HEAD");
+  const turn = (thread: string, expedition: string, more: object = {}) => recordTurn({ thread, expedition, agent: "quartermaster", direct: false, task: "Count by two", reply: "Done.", status: "done", ...more });
+  turn("chat", "chat-1");
+  turn("work", "work-1", { leftAt: [{ link, path: dir, branch: "by-two", tip: head }] });
+  turn("work", "work-2");
+
+  const [none, why] = await ask("POST", "/api/walkthrough", { thread: "chat" });
+  assert.equal(none, 409);
+  assert.match(why.error, /^There's nothing to walk through here: /);
+  assert.deepEqual(await ask("POST", "/api/walkthrough", {}), [400, { error: "Name a folder (link and path) or a conversation (thread)." }]);
+
+  // /walkthrough: the conversation alone is named, and its card goes under its latest run.
+  const [status, got] = await ask("POST", "/api/walkthrough", { thread: "work" });
+  assert.deepEqual([status, got.ok, got.state, got.walk], [200, true, "done", { link, path: dir, branch: "by-two", after: "work-2" }]);
+  // The button under a run names the folder and that run.
+  const [, under] = await ask("POST", "/api/walkthrough", { thread: "work", link, path: dir, after: "work-1" });
+  assert.deepEqual(under.walk, { link, path: dir, branch: "by-two", after: "work-1" });
+  assert.deepEqual(history().conversations.find((c) => c.id === "work")?.walks, [{ link, path: dir, branch: "by-two", after: "work-1" }], "one card for a folder, where it was last asked for");
+  assert.equal(asks, 1, "the kept one, each time");
+  // Without a conversation nothing is kept on one.
+  assert.equal("walk" in (await ask("POST", "/api/walkthrough", { link, path: dir }))[1], false);
+});
+
 test("what can't be walked through is refused in words, and so is an action that isn't one", async () => {
   assert.deepEqual(await ask("GET", "/api/walkthrough?link=nowhere&path=/tmp"), [404, { error: 'No linked folder named "nowhere".' }]);
   assert.deepEqual(await ask("POST", "/api/walkthrough", { link, path: dir, action: "explode" }), [400, { error: "Unknown action" }]);

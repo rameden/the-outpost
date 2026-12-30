@@ -41,6 +41,7 @@ export const KEPT_FROM_VOICE: Readonly<Record<string, string>> = {
   adhd: "changes a setting (Settings → General)",
   prstudy: "sends the Scout to read the project's pull requests, a run of its own",
   velocity: "turns Velocity itself on or off, a setting: a click or a typed /velocity",
+  walkthrough: "asks a model to explain a branch, a build of its own: a click on Walk through or a typed /walkthrough",
 };
 
 // Words that never appear in a known command ("answer" and "reply" only as nouns, after good or bad): a phrase with one of them goes to the agent, whatever
