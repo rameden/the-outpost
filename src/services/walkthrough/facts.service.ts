@@ -537,8 +537,11 @@ export async function changeFacts(folder: string, base: string, head: string, o:
     };
     for (const file of [...withTargets].filter(followsImports)) {
       unlessStopped();
-      const stem = posix.basename(file).replace(/\.[^.]+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const importers = (await grep(["-E", "-e", `/${stem}(\\.[cm]?[jt]sx?)?["']`], CODE)).filter((f) => f !== file);
+      const plain = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const stem = plain(posix.basename(file).replace(/\.[^.]+$/, ""));
+      // A folder's index file is imported by the folder's name alone as well ("./store" for store/index.ts).
+      const folder = stem === "index" && posix.dirname(file) !== "." ? plain(posix.basename(posix.dirname(file))) : "";
+      const importers = (await grep(["-E", "-e", `/${stem}(\\.[cm]?[jt]sx?)?["']`, ...(folder ? ["-e", `/${folder}["']`] : [])], CODE)).filter((f) => f !== file);
       const hits = await mentioning(file, importers);
       // (The nearest first: the same folder, then the ones beside it.)
       const near = (f: string) => { const a = posix.dirname(f).split("/"), b = posix.dirname(file).split("/"); let n = 0; while (n < a.length && a[n] === b[n]) n++; return a.length + b.length - 2 * n; };

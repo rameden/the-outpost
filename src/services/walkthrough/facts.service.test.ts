@@ -279,6 +279,21 @@ test("uses follow imports: through an alias, a namespace and a re-export, and ne
   assert.deepEqual(f.callersCut, []);
 });
 
+test("a folder's index file has its callers found where they import the folder by its name, as well as the file by its own", async () => {
+  const save = (body: string) => lines("export function save(name: string) {", `  return ${body};`, "}");
+  const caller = (name: string, from: string) => lines(`import { save } from ${from};`, "", `export function ${name}(name: string) {`, "  return save(name);", "}");
+  const dir = repo({
+    "src/store/index.ts": save("name"),
+    "src/app.ts": caller("run", '"./store"'), "src/deep/job.ts": caller("work", "'../store'"), "src/full.ts": caller("whole", '"./store/index.js"'),
+    // A file whose name only ends as the folder's does, with a save of its own, and what calls that one.
+    "src/restore.ts": save("name"), "src/other.ts": caller("again", '"./restore.js"'),
+  }, { "src/store/index.ts": save("name.trim()") });
+  const f = await changeFacts(dir, "HEAD^", "HEAD");
+  assert.deepEqual(brief(f), { "src/store/index.ts#save": "changed function +1 -1" });
+  assert.deepEqual(callersOf(f), ["src/app.ts#run > src/store/index.ts#save", "src/deep/job.ts#work > src/store/index.ts#save", "src/full.ts#whole > src/store/index.ts#save"]);
+  assert.deepEqual(f.callersCut, []);
+});
+
 test("a commit git doesn't know is said, and an option is never taken for one", async () => {
   const dir = repo({ "a.ts": "export const a = 1;\n" }, { "a.ts": "export const a = 2;\n" });
   await assert.rejects(changeFacts(dir, "nowhere", "HEAD"), /git doesn't know the commit "nowhere"/);
