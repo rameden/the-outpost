@@ -6,7 +6,7 @@ Each entry: the date (month first), the PR that made the update, the commit on `
 
 Since 12/30/2026 the three pages are built from `docs/site/` (`npm run site:build`) and never edited by hand. Entries before that one describe hand edits to pages that no longer exist: they are kept as the record, and their section names (`kit`, `nums`, the films' tabs) are the old pages'.
 
-## 12/30/2026 — #PENDING (the rebuild)
+## 12/30/2026 — #1043 (the rebuild)
 
 The pages were written again from the ground up, in six pull requests, and this one made them the live ones: #1007 (the films' seventh crew member), #1013 (the build and the frame), #1017 (fonts and pictures as files beside the page), #1021 (the Promo page), #1029 (the Tour's chapters 1 to 4), #1035 (chapters 5 to 9, the questions and the Films page), and the swap.
 
