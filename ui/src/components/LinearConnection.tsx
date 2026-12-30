@@ -1,11 +1,12 @@
-// Linear on the page: linking your account (Settings → Connectors). The personal API key is typed
+// Linear on the page: linking your account (Linear's card on Settings → Connectors, under its tile). The personal API key is typed
 // here and sent to the camp once, to be checked with Linear and kept on your machine; it's never
 // sent back to the page. Below the link: which issues are pulled in, and writing back.
 
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { CampState, LinearPull, LinearStatus } from "../types/camp.ts";
-import { Banner, Button, Field, Input, Plate, PlateBody, Select, SettingsNote, SettingsSub, Stamp } from "../parts/parts.tsx";
+import { Banner, Button, Field, Input, ProviderCard, Select, SettingsActions } from "../parts/parts.tsx";
+import { linked } from "./linked.ts";
 import { ask } from "./Confirm.tsx";
 import { JiraWriteBack } from "./JiraWriteBack.tsx";
 import { TicketPeople } from "./TicketPeople.tsx";
@@ -117,47 +118,40 @@ export function LinearConnection({ S, refresh }: { S: CampState; refresh: () => 
   }
 
   return (
-    <div className="wiki-group">
-      <SettingsSub>Linear</SettingsSub>
-      <SettingsNote>Link your Linear account to attach issues to a message, and to let the {word("crew")} read an issue or search. The {word("crew")} can only read, and only what your account can see. Nothing is written to Linear unless you turn on writing back below.</SettingsNote>
+    <ProviderCard name="Linear" {...linked(l)}
+      note={<>Link your Linear account to attach issues to a message, and to let the {word("crew")} read an issue or search. The {word("crew")} can only read, and only what your account can see. Nothing is written to Linear unless you turn on writing back below.</>}>
       {l?.connected ? (
-        <Plate className="rec" no="LINEAR" title={l.who?.organization ?? "Linear"} stamp={<Stamp tone="done">Linked</Stamp>}
-          foot={<>
+        <div className="conn-body">
+          <div className="meta conn-who"><b>{l.who?.organization ?? "Linear"}</b>{l.who && <span>{[l.who.name, l.who.email].filter(Boolean).join(" · ")}</span>}</div>
+          {l.source !== "environment" && (l.problem
+            ? <Banner tone="wait" title={l.problem} />
+            : l.tokenPlace && <div className="meta">The API key is kept in {keyHome(l)}.</div>)}
+          {l.source === "environment" && <div className="meta">Set with LINEAR_API_KEY where the {word("camp")} was started. Remove it there to unlink.</div>}
+          {checked && !error && <div className="meta" role="status">{checked}</div>}
+          {error && <Banner tone="bad" title={error} />}
+          <SettingsActions>
             <Button small disabled={busy} onClick={check}>{busy ? "Checking…" : "Check"}</Button>
             {l.source !== "environment" && <Button small variant="danger" onClick={disconnect}>Unlink</Button>}
-          </>}>
-          <PlateBody>
-            <div className="meta">{l.who ? [l.who.name, l.who.email].filter(Boolean).join(" · ") : ""}</div>
-            {l.source !== "environment" && (l.problem
-              ? <Banner tone="wait" title={l.problem} />
-              : l.tokenPlace && <div className="meta">The API key is kept in {keyHome(l)}.</div>)}
-            {l.source === "environment" && <div className="meta">Set with LINEAR_API_KEY where the {word("camp")} was started. Remove it there to unlink.</div>}
-            {checked && !error && <div className="meta" role="status">{checked}</div>}
-            {error && <Banner tone="bad" title={error} />}
-            <LinearFilter kept={l.filter} refresh={refresh} />
-            <TicketPeople S={S} tracker="linear" refresh={refresh} />
-            <JiraWriteBack S={S} refresh={refresh} tracker="linear" />
-          </PlateBody>
-        </Plate>
+          </SettingsActions>
+          <LinearFilter kept={l.filter} refresh={refresh} />
+          <TicketPeople S={S} tracker="linear" refresh={refresh} />
+          <JiraWriteBack S={S} refresh={refresh} tracker="linear" />
+        </div>
       ) : (
-        <form className="rec-form" onSubmit={connect}>
-          <Plate className="rec" no="LINEAR" title="Link Linear" stamp={<Stamp>Not linked</Stamp>}
-            foot={<>
-              <Button type="submit" small variant="primary" disabled={busy || !apiKey.trim()}>{busy ? "Checking with Linear…" : "Link Linear"}</Button>
-              {l?.source === "saved" && <Button small variant="danger" onClick={disconnect}>Unlink</Button>}
-            </>}>
-            <PlateBody>
-              {/* A link whose key can't be had (a locked keychain, a folder that was moved). */}
-              {l?.problem && <Banner tone="wait" title={l.problem} />}
-              <Field label="API key" hint={<>Make one in Linear under Settings → Account → Security &amp; access → Personal API keys. A read-only key is fine for reading; writing back needs write scope.
-                It's checked with Linear, then kept in {keyHome(l)}. It's never sent back to this page or handed to the {word("crew")}.</>}>
-                <Input aria-label="API key" type="password" value={apiKey} autoComplete="off" spellCheck={false} onChange={(ev) => setApiKey(ev.target.value)} />
-              </Field>
-              {error && <Banner tone="bad" title={error} />}
-            </PlateBody>
-          </Plate>
+        <form className="conn-body" onSubmit={connect}>
+          {/* A link whose key can't be had (a locked keychain, a folder that was moved). */}
+          {l?.problem && <Banner tone="wait" title={l.problem} />}
+          <Field label="API key" hint={<>Make one in Linear under Settings → Account → Security &amp; access → Personal API keys. A read-only key is fine for reading; writing back needs write scope.
+            It's checked with Linear, then kept in {keyHome(l)}. It's never sent back to this page or handed to the {word("crew")}.</>}>
+            <Input aria-label="API key" type="password" value={apiKey} autoComplete="off" spellCheck={false} onChange={(ev) => setApiKey(ev.target.value)} />
+          </Field>
+          {error && <Banner tone="bad" title={error} />}
+          <SettingsActions>
+            <Button type="submit" small variant="primary" disabled={busy || !apiKey.trim()}>{busy ? "Checking with Linear…" : "Link Linear"}</Button>
+            {l?.source === "saved" && <Button small variant="danger" onClick={disconnect}>Unlink</Button>}
+          </SettingsActions>
         </form>
       )}
-    </div>
+    </ProviderCard>
   );
 }

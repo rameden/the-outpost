@@ -1,19 +1,21 @@
-// Connectors: Jira, Linear, the calendar, Slack and MCP servers. (Linked folders have their own page: settings/FoldersPage.tsx.)
+// Connectors: Jira, Linear, Figma, the calendar, Slack and MCP servers, as tiles, the way the plans and keys are on
+// Models and the linked folders on their page (settings/FoldersPage.tsx): a tile says how one stands, and pressing it
+// opens its card under its group, one at a time across both groups.
 // A linked folder's own commands (LinkCommands) are edited on that page and on a project's folders too; they
 // share this file so the panel stays in the page's main chunk, as it always was, rather than moving
 // into Settings' lazily loaded one with Jira's, the calendar's and Slack's linking.
 
 import { useEffect, useState } from "react";
 import { JiraConnection } from "../components/JiraConnection.tsx";
+import { linked, type Standing } from "../components/linked.ts";
 import { LinearConnection } from "../components/LinearConnection.tsx";
 import { FigmaConnection } from "../components/FigmaConnection.tsx";
 import { CalendarConnection } from "../components/Calendar.tsx";
-import { SlackConnection } from "../components/Slack.tsx";
+import { SlackConnection, slackStanding } from "../components/Slack.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import { cx } from "../utils/format.ts";
-import { Banner, Button, Disclosure, EmptyState, Input, Plate, PlateBody, Select, SettingsNote, SettingsSub, Stamp, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
-import { plateNo } from "./plateNo.ts";
-import type { Link } from "../types/camp.ts";
+import { Banner, Button, Disclosure, EmptyState, Input, ProviderCard, ProviderTiles, type ProviderTileItem, Select, SettingsActions, SettingsNote, SettingsSub, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
+import type { CampState, Link } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { ToolChangesDialog } from "./ToolChanges.tsx";
@@ -222,7 +224,17 @@ export function RepoHooksTrust({ link, repo, from, refresh, open }: { link: Link
   );
 }
 
+// What an MCP server's tile says. One that's connected and has tools held back is one to look at, so it says that.
+type Server = CampState["connectors"][number];
+export function serverStanding(c: Server): Standing {
+  if (c.state === "error") return { status: "Error", tone: "bad" };
+  if (c.state === "signin") return { status: "Sign in needed", tone: "live" };
+  if (c.changes?.length) return { status: "Tools changed", tone: "live" };
+  return c.state === "connected" ? { status: "Connected", ok: true } : { status: "Not started" };
+}
+
 export function Connectors({ S, refresh }: Panel) {
+  const [open, setOpen] = useState("");
   const [reconnecting, setReconnecting] = useState<string | null>(null);
   // Start an MCP server again, with its entry in camp/mcp.json as it is now. What it says (connected,
   // or the error) comes back in the next refresh.
@@ -256,76 +268,82 @@ export function Connectors({ S, refresh }: Panel) {
     try { await api("/api/mcp/signout", { name }); refresh(); } catch (e) { complain(errorText(e)); }
     finally { setSigning(null); }
   }
+
+  const accounts: ProviderTileItem[] = [
+    { id: "jira", name: "Jira", ...linked(S.jira), panel: <JiraConnection S={S} refresh={refresh} /> },
+    { id: "linear", name: "Linear", ...linked(S.linear), panel: <LinearConnection S={S} refresh={refresh} /> },
+    { id: "figma", name: "Figma", ...linked(S.figma), panel: <FigmaConnection S={S} refresh={refresh} /> },
+    { id: "gcal", name: "Google Calendar", ...linked(S.gcal), panel: <CalendarConnection S={S} refresh={refresh} /> },
+    { id: "slack", name: "Slack", ...slackStanding(S.slack), panel: <SlackConnection S={S} refresh={refresh} /> },
+  ];
+  // (A server may be named for an account above, Slack's own for one, so its tile's id says it's a server.)
+  const servers = S.connectors.map((c): ProviderTileItem => {
+    const remote = c.kind === "remote";
+    const oauth = remote && c.auth === "oauth";
+    const wantsSignIn = c.state === "signin";
+    const agents = c.agents.map((a) => S.characters.find((x) => x.id === a)).filter((x) => !!x).map((x) => x.name).join(", ") || "nobody yet";
+    return {
+      id: `mcp:${c.name}`, name: c.name, ...serverStanding(c),
+      panel: (
+        <ProviderCard name={c.name} {...serverStanding(c)} note={c.description}>
+          <div className="conn-body">
+            <div><Tag title={remote ? `A server the ${w("camp")} reaches over the network` : `A server the ${w("camp")} starts on this machine`}>{remote ? "Remote" : "Local"}</Tag></div>
+            {remote && c.host && <div className="meta">At <code>{c.host}</code></div>}
+            <div className="meta">For: {agents} · {c.allowWrite ? "can make changes (asks first)" : "read-only"}</div>
+            {remote && <div className="meta">{c.confidentialOk
+              ? <>Used in every confidential project whose web access is “On, confidential” (<code>"confidentialOk": true</code> in its entry), not in ones with the web off.</>
+              : <>Left out of confidential projects: what the {w("crew")} sends it leaves this machine. {usedIn(c.name).length ? <>Switched on in {usedIn(c.name).join(", ")}. </> : ""}A project whose web access is “On, confidential” has a switch for it in its settings, under Defaults for this project.</>}</div>}
+            {c.notForTriggers && <div className="meta">Not given to a run a trigger started with nobody watching: {c.notForTriggers === "Slack" ? "anyone in the workspace can write in Slack" : "anyone can write on GitHub"}.</div>}
+            {!remote && <div className="meta">{c.noWeb
+              ? <>Used in projects with the web off too: its entry says it doesn't use the web (<code>"noWeb": true</code>).</>
+              : <>Not used in projects with the web off: it runs outside the sandbox, so nothing here stops it reading the web. Add <code>"noWeb": true</code> to its entry if it doesn't use it.</>}</div>}
+            {oauth && <div className="meta">Signs you in with OAuth · {c.signedIn ? "signed in" : "not signed in"}{c.signedIn && c.scope ? <> · allowed: <code>{c.scope}</code></> : null}</div>}
+            {wantsSignIn
+              ? <div className="meta" role="status">{c.wantsScope !== undefined ? <>It needs more access than you granted{c.wantsScope ? <>: signing in again asks for <code>{c.wantsScope}</code></> : null}.</> : c.signedIn ? "The sign-in has run out and couldn't be renewed." : "You haven't signed in to it yet."} Until you sign in, the {w("crew")} works without its tools. Signing in happens in a browser on the {w("camp")}'s own machine.</div>
+              : c.error && <Banner tone="bad" title={c.error} />}
+            {!!c.changes?.length && (
+              <div className="mcp-changes" role="status">
+                <div className="meta">Its tools changed since you accepted them. Until you accept, the {w("crew")} works without {c.changes.length === 1 ? "this one" : "these"}:</div>
+                <TagList label="Tools held back">{c.changes.map((t) => <Tag key={t.name} color="var(--bad)" title={t.change === "new" ? "A tool it didn't have before" : t.asksNoMore ? "Changed so that it would run without asking you" : "Its description, input or hints changed"}>{t.name} · {t.change === "new" ? "new" : "changed"}{t.asksNoMore ? " · would stop asking" : ""}</Tag>)}</TagList>
+                {!here && <div className="meta">See what changed with Review; accepting happens in a browser on the {w("camp")}'s own machine.</div>}
+              </div>
+            )}
+            {c.cut?.map((l) => (
+              <div key={l.what} className="meta" role="status">Not all its {l.what} are here: {l.read.toLocaleString("en-US")} {l.read === 1 ? "was" : "were"} read, and it was left there because {l.why}. {l.what === "tools" ? "Reconnect to try again." : "They're read again the next time they're listed."}</div>
+            ))}
+            {!!c.refused?.length && (
+              <div className="meta" role="status">Left out: {c.refused.map((r) => <span key={r.name}><code>{r.name}</code> ({r.why}) </span>)}</div>
+            )}
+            <SettingsActions>
+              <Button small disabled={reconnecting === c.name} onClick={() => reconnect(c.name)}
+                title="Start this server again, with its entry in camp/mcp.json as it is now">{reconnecting === c.name ? "Reconnecting…" : "Reconnect"}</Button>
+              {!!c.changes?.length && <Button small variant="primary" onClick={() => setReviewing(c.name)}
+                title={here ? "See what each tool said then and says now, and accept the ones you want" : "See what each tool said then and says now"}>Review changes</Button>}
+              {oauth && (!c.signedIn || wantsSignIn) && <Button small variant="primary" disabled={signing === c.name} onClick={() => signIn(c.name)}
+                title="Opens the server's own sign-in page in a new tab">{c.signedIn ? "Sign in again" : "Sign in"}</Button>}
+              {oauth && c.signedIn && <Button small disabled={signing === c.name} onClick={() => signOut(c.name)}
+                title="Deletes this server's tokens from this outpost, and revokes them where the server can">Sign out</Button>}
+            </SettingsActions>
+            {!!c.tools.length && <TagList label="Its tools">{c.tools.map((t) => <Tag key={t.name} color={t.write ? "var(--accent)" : undefined} title={t.write ? "Makes changes: asks you first" : "Read-only"}>{t.name}</Tag>)}</TagList>}
+          </div>
+        </ProviderCard>
+      ),
+    };
+  });
   return (
     <>
-      <JiraConnection S={S} refresh={refresh} />
-      <LinearConnection S={S} refresh={refresh} />
-      <FigmaConnection S={S} refresh={refresh} />
-      <CalendarConnection S={S} refresh={refresh} />
-      <SlackConnection S={S} refresh={refresh} />
-      <div className="wiki-group">
-        <SettingsSub>MCP connectors</SettingsSub>
-        <SettingsNote>Servers from camp/mcp.json: local ones the {w("camp")} starts, and remote ones it reaches over the network. Read-only unless a server allows writes, and then each write asks you first.</SettingsNote>
-      </div>
-      {!S.connectors.length ? <EmptyState no="MCP 00" title="No connectors yet">Copy mcp.example.json (in the app's folder) to camp/mcp.json inside this outpost's folder, fill in a server (GitHub, a notes folder…) and list which {w("crew")} members may use it. A new server shows up here on the next refresh and is used on the {w("crew")}'s next run. If you change one that's already connected, press Reconnect on it.</EmptyState> : (
-        <ul className="list">
-          {S.connectors.map((c, i) => {
-            const ok = c.state === "connected";
-            const remote = c.kind === "remote";
-            const oauth = remote && c.auth === "oauth";
-            const wantsSignIn = c.state === "signin";
-            const agents = c.agents.map((a) => S.characters.find((x) => x.id === a)).filter((x) => !!x).map((x) => x.name).join(", ") || "nobody yet";
-            return (
-              <li key={c.name}>
-                <Plate className="rec" no={plateNo("MCP", i)} title={c.name}
-                  stamp={<Stamp tone={ok ? "done" : wantsSignIn ? "wait" : c.state === "error" ? "fail" : "idle"}>{ok ? "Connected" : wantsSignIn ? "Sign in needed" : c.state === "error" ? "Error" : "Not started"}</Stamp>}
-                  foot={<>
-                    <Button small disabled={reconnecting === c.name} onClick={() => reconnect(c.name)}
-                      title="Start this server again, with its entry in camp/mcp.json as it is now">{reconnecting === c.name ? "Reconnecting…" : "Reconnect"}</Button>
-                    {!!c.changes?.length && <Button small variant="primary" onClick={() => setReviewing(c.name)}
-                      title={here ? "See what each tool said then and says now, and accept the ones you want" : "See what each tool said then and says now"}>Review changes</Button>}
-                    {oauth && (!c.signedIn || wantsSignIn) && <Button small variant="primary" disabled={signing === c.name} onClick={() => signIn(c.name)}
-                      title="Opens the server's own sign-in page in a new tab">{c.signedIn ? "Sign in again" : "Sign in"}</Button>}
-                    {oauth && c.signedIn && <Button small disabled={signing === c.name} onClick={() => signOut(c.name)}
-                      title="Deletes this server's tokens from this outpost, and revokes them where the server can">Sign out</Button>}
-                  </>}>
-                  <PlateBody>
-                    <div><Tag title={remote ? `A server the ${w("camp")} reaches over the network` : `A server the ${w("camp")} starts on this machine`}>{remote ? "Remote" : "Local"}</Tag></div>
-                    {c.description && <div className="meta">{c.description}</div>}
-                    {remote && c.host && <div className="meta">At <code>{c.host}</code></div>}
-                    <div className="meta">For: {agents} · {c.allowWrite ? "can make changes (asks first)" : "read-only"}</div>
-                    {remote && <div className="meta">{c.confidentialOk
-                      ? <>Used in every confidential project whose web access is “On, confidential” (<code>"confidentialOk": true</code> in its entry), not in ones with the web off.</>
-                      : <>Left out of confidential projects: what the {w("crew")} sends it leaves this machine. {usedIn(c.name).length ? <>Switched on in {usedIn(c.name).join(", ")}. </> : ""}A project whose web access is “On, confidential” has a switch for it in its settings, under Defaults for this project.</>}</div>}
-                    {c.notForTriggers && <div className="meta">Not given to a run a trigger started with nobody watching: {c.notForTriggers === "Slack" ? "anyone in the workspace can write in Slack" : "anyone can write on GitHub"}.</div>}
-                    {!remote && <div className="meta">{c.noWeb
-                      ? <>Used in projects with the web off too: its entry says it doesn't use the web (<code>"noWeb": true</code>).</>
-                      : <>Not used in projects with the web off: it runs outside the sandbox, so nothing here stops it reading the web. Add <code>"noWeb": true</code> to its entry if it doesn't use it.</>}</div>}
-                    {oauth && <div className="meta">Signs you in with OAuth · {c.signedIn ? "signed in" : "not signed in"}{c.signedIn && c.scope ? <> · allowed: <code>{c.scope}</code></> : null}</div>}
-                    {wantsSignIn
-                      ? <div className="meta" role="status">{c.wantsScope !== undefined ? <>It needs more access than you granted{c.wantsScope ? <>: signing in again asks for <code>{c.wantsScope}</code></> : null}.</> : c.signedIn ? "The sign-in has run out and couldn't be renewed." : "You haven't signed in to it yet."} Until you sign in, the {w("crew")} works without its tools. Signing in happens in a browser on the {w("camp")}'s own machine.</div>
-                      : c.error && <Banner tone="bad" title={c.error} />}
-                    {!!c.changes?.length && (
-                      <div className="mcp-changes" role="status">
-                        <div className="meta">Its tools changed since you accepted them. Until you accept, the {w("crew")} works without {c.changes.length === 1 ? "this one" : "these"}:</div>
-                        <TagList label="Tools held back">{c.changes.map((t) => <Tag key={t.name} color="var(--bad)" title={t.change === "new" ? "A tool it didn't have before" : t.asksNoMore ? "Changed so that it would run without asking you" : "Its description, input or hints changed"}>{t.name} · {t.change === "new" ? "new" : "changed"}{t.asksNoMore ? " · would stop asking" : ""}</Tag>)}</TagList>
-                        {!here && <div className="meta">See what changed with Review; accepting happens in a browser on the {w("camp")}'s own machine.</div>}
-                      </div>
-                    )}
-                    {c.cut?.map((l) => (
-                      <div key={l.what} className="meta" role="status">Not all its {l.what} are here: {l.read.toLocaleString("en-US")} {l.read === 1 ? "was" : "were"} read, and it was left there because {l.why}. {l.what === "tools" ? "Reconnect to try again." : "They're read again the next time they're listed."}</div>
-                    ))}
-                    {!!c.refused?.length && (
-                      <div className="meta" role="status">Left out: {c.refused.map((r) => <span key={r.name}><code>{r.name}</code> ({r.why}) </span>)}</div>
-                    )}
-                    {!!c.tools.length && <TagList label="Its tools">{c.tools.map((t) => <Tag key={t.name} color={t.write ? "var(--accent)" : undefined} title={t.write ? "Makes changes: asks you first" : "Read-only"}>{t.name}</Tag>)}</TagList>}
-                  </PlateBody>
-                </Plate>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <ProviderTiles label="Accounts" tiles={accounts} open={open} onOpen={setOpen}
+        note={<>Your own accounts, for the {w("crew")} to read from. Open one to link it or to change what it may do. Its key or token is kept on this machine and never shown again.</>} />
+      {servers.length
+        ? <ProviderTiles label="MCP connectors" tiles={servers} open={open} onOpen={setOpen}
+            note={<>Servers from camp/mcp.json: local ones the {w("camp")} starts, and remote ones it reaches over the network. Read-only unless a server allows writes, and then each write asks you first. Open one to start it again, sign in or see its tools.</>} />
+        : <>
+            <div className="wiki-group">
+              <SettingsSub>MCP connectors</SettingsSub>
+              <SettingsNote>Servers from camp/mcp.json: local ones the {w("camp")} starts, and remote ones it reaches over the network. Read-only unless a server allows writes, and then each write asks you first.</SettingsNote>
+            </div>
+            <EmptyState no="MCP 00" title="No connectors yet">Copy mcp.example.json (in the app's folder) to camp/mcp.json inside this outpost's folder, fill in a server (GitHub, a notes folder…) and list which {w("crew")} members may use it. A new server shows up here on the next refresh and is used on the {w("crew")}'s next run. If you change one that's already connected, press Reconnect on it.</EmptyState>
+          </>}
       {reviewing && <ToolChangesDialog server={reviewing} here={here} onClose={() => setReviewing(null)} onAccepted={refresh} />}
     </>
   );
