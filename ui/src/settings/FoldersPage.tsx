@@ -81,7 +81,8 @@ function LinkFolder({ S, refresh }: { S: CampState; refresh: () => void }) {
 
 // What a folder's tile says. repo: its repository, undefined for a folder that isn't one; unread: git
 // hasn't answered about it yet; why: git was asked and gave no answer about this one, and this is its
-// reason; catching: it's being caught up now.
+// reason; catching: it's being caught up now. Hooks of the repository's own that changed since you trusted
+// them are off until you look, so the tile says that ahead of anything but a failure.
 const FRESH = 36 * 3_600_000; // a nightly catch-up's result still stands the next day
 const UNCOMPARED = { remote: "No remote", detached: "On no branch", upstream: "Follows no branch" } as const;
 // The branch a catch-up found the folder on, "" for none, isn't the one it's on now.
@@ -90,10 +91,11 @@ type Standing = Pick<ProviderTileItem, "status" | "ok" | "tone">;
 export function standing(l: Link, repo: RepoInfo | undefined, o: { unread?: boolean; why?: string; catching?: boolean; now?: number } = {}): Standing {
   if (o.catching) return { status: "Catching up…", tone: "live" };
   if (!repo && o.unread && o.why) return { status: "Couldn't read", tone: "bad" };
-  if (!repo) return { status: o.unread ? "Reading…" : "Not a repository" };
   const c = l.caughtUp;
+  if (repo && c && !c.ok) return { status: "Couldn't catch up", tone: "bad" };
+  if (l.repoHooks?.state === "changed" || l.claudeHooks?.state === "changed") return { status: "Hooks changed", tone: "live" };
+  if (!repo) return { status: o.unread ? "Reading…" : "Not a repository" };
   if (!c) return { status: "Not caught up yet" };
-  if (!c.ok) return { status: "Couldn't catch up", tone: "bad" };
   if (c.left) return { status: "Left as it is", tone: "live" };
   if (switched(c, repo)) return { status: "Branch switched" };
   if (c.uncompared && !c.moved) return { status: UNCOMPARED[c.uncompared] };

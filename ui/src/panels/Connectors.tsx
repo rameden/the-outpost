@@ -225,11 +225,15 @@ export function RepoHooksTrust({ link, repo, from, refresh, open }: { link: Link
 }
 
 // What an MCP server's tile says. One that's connected and has tools held back is one to look at, so it says that.
+// So is one with tools left out (what they'd put in a prompt is too long), or whose lists weren't read to their
+// end: the crew works without something it has, which its card says in full.
 type Server = CampState["connectors"][number];
 export function serverStanding(c: Server): Standing {
   if (c.state === "error") return { status: "Error", tone: "bad" };
   if (c.state === "signin") return { status: "Sign in needed", tone: "live" };
   if (c.changes?.length) return { status: "Tools changed", tone: "live" };
+  if (c.state === "connected" && c.refused?.length) return { status: "Tools left out", tone: "live" };
+  if (c.state === "connected" && c.cut?.length) return { status: "Not all read", tone: "live" };
   return c.state === "connected" ? { status: "Connected", ok: true } : { status: "Not started" };
 }
 

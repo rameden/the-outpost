@@ -180,6 +180,30 @@ test("a list that was cut short says how much was read, and why", () => {
   expect(card("github").textContent).not.toContain("Not all its");
 });
 
+test("a closed tile says a server has tools left out or a list cut short, and held-back tools or a sign-in before either", () => {
+  const S = withChanges();
+  (S.connectors[1] as any).refused = [{ name: "list_huge", why: "Its input schema is 48,000 characters long, and a remote tool's may be 16,000 at most." }];
+  (S.connectors[2] as any).cut = [{ what: "resources", read: 500, why: "it has more than 500" }];
+  (S.connectors[0] as any).refused = [{ name: "big", why: "Too long." }];
+  (S.connectors[3] as any).cut = [{ what: "tools", read: 2000, why: "it has more than 2,000" }];
+  show("connectors", S);
+  expect(tile("docs").textContent).toBe("docsTools left out");
+  expect(tile("notes").textContent).toBe("notesNot all read");
+  expect(tile("github").textContent).toBe("githubTools changed");
+  expect(tile("wiki").textContent).toBe("wikiSign in needed");
+  expect(screen.queryByRole("region")).toBeNull();
+  expect(within(card("docs")).getByText("Tools left out", { selector: ".pc-pill" })).toBeTruthy(); // its card's pill agrees
+});
+
+test("Slack's tile says a problem with where its tokens are kept while it's off, as an unlinked account's does", () => {
+  const S = withServers();
+  S.jira = { connected: false, problem: "Jira is unlinked, but its API token couldn't be removed from the macOS keychain: the keychain is locked." } as CampState["jira"];
+  S.slack = { on: false, appToken: false, botToken: false, users: [], channel: "", project: "", state: "off", error: null, team: null, bot: null, problem: "Slack's tokens couldn't be removed from the macOS keychain: the keychain is locked." } as CampState["slack"];
+  show("connectors", S);
+  expect(tile("Jira", "Accounts").textContent).toBe("JiraNeeds a look");
+  expect(tile("Slack", "Accounts").textContent).toBe("SlackNeeds a look");
+});
+
 test("a server that wants more access says which scopes signing in again asks for", () => {
   show("connectors", withChanges());
   expect(card("wiki").textContent).toContain("It needs more access than you granted: signing in again asks for read admin.");

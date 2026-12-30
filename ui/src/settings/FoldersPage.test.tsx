@@ -137,6 +137,7 @@ test("a repository's own hooks: off until trusted as the file is, and asked agai
 
   const changed = { ...repoHooks, state: "changed", sha256: "b".repeat(64) };
   render(<FoldersPage S={withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 1, trustedHooks: sha256, repoHooks: changed }] } as Partial<CampState>)} refresh={() => {}} onAttachLink={() => {}} />);
+  await waitFor(() => expect(says("site")).toBe("Hooks changed")); // said on the tile before it's opened
   openSite();
   expect(screen.getByText(/has changed since you trusted it, so its hooks are off/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Trust it as it is now" }));
@@ -202,6 +203,19 @@ test("a tile says how the folder stands: by its last catch-up, and by its date o
   expect(standing(l(caughtUp({ ok: false })), repo(), { now })).toEqual({ status: "Couldn't catch up", tone: "bad" });
   expect(standing(l(caughtUp({ at: "2026-12-08T03:30:00" })), repo(), { now })).toEqual({ status: "Caught up 12/08" });
   expect(standing(l(caughtUp()), repo(), { now, catching: true })).toEqual({ status: "Catching up…", tone: "live" });
+});
+
+test("a tile says a repository's own hooks changed since they were trusted, ahead of anything but a failure", () => {
+  const now = Date.parse("2026-12-29T09:00:00"), changed = { state: "changed", sha256: "b".repeat(64), hooks: [], dropped: 0 };
+  const l = (more: object, c?: Link["caughtUp"]) => ({ name: "site", path: "/Users/me/site", access: "write", added: "", caughtUp: c, ...more }) as Link;
+  expect(standing(l({ repoHooks: changed }, caughtUp()), repo(), { now })).toEqual({ status: "Hooks changed", tone: "live" });
+  expect(standing(l({ claudeHooks: { ...changed, skipped: [] } }, caughtUp({ left: true })), repo(), { now })).toEqual({ status: "Hooks changed", tone: "live" });
+  expect(standing(l({ repoHooks: changed }), undefined, { now })).toEqual({ status: "Hooks changed", tone: "live" });
+  expect(standing(l({ repoHooks: changed }, caughtUp({ ok: false })), repo(), { now })).toEqual({ status: "Couldn't catch up", tone: "bad" });
+  expect(standing(l({ repoHooks: changed }), undefined, { now, unread: true, why: "git took longer than 20 seconds." })).toEqual({ status: "Couldn't read", tone: "bad" });
+  expect(standing(l({ repoHooks: changed }, caughtUp()), repo(), { now, catching: true })).toEqual({ status: "Catching up…", tone: "live" });
+  // Hooks that are trusted, or not trusted yet, leave the tile to say how the folder stands.
+  expect(standing(l({ repoHooks: { ...changed, state: "trusted" }, claudeHooks: { ...changed, state: "untrusted", skipped: [] } }, caughtUp()), repo(), { now })).toEqual({ status: "Up to date", ok: true });
 });
 
 test("a tile says Up to date only of a branch that was compared with its remote, and that the folder is still on", () => {
