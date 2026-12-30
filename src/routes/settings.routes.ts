@@ -47,7 +47,8 @@ export const settingsRoutes: Route[] = [
 
   // Reading aloud (voice.service.ts). connect: keep your ElevenLabs key ({ key }) once ElevenLabs has accepted
   // it. disconnect: forget it. voices: what there is to choose from. set: which voice and model read
-  // ({ voice, voiceName, model }). speak: one part of a read ({ text }), answered as MP3.
+  // ({ voice, voiceName, model }). speak: one part of a read ({ text }), answered as MP3, or with
+  // timed: true as JSON, { audio (the MP3 in base64), starts (when each character is said, or null), cached }.
   post("/api/voice/", notFound, { match: "prefix" }),
   post("/api/voice/connect", { key: sent }, async ({ req, res, body }) => {
     if (!fromHere(req)) throw refuse(403, onlyHere("The ElevenLabs key is kept", "From here you can disconnect it."));
@@ -56,8 +57,10 @@ export const settingsRoutes: Route[] = [
   post("/api/voice/disconnect", ({ res }) => send(res, 200, { ok: true, voice: disconnectVoice() }), { fails: fixableOr(500) }),
   post("/api/voice/voices", async ({ res }) => send(res, 200, await listVoices()), { fails: fixableOr(500) }),
   post("/api/voice/set", whole, ({ res, body }) => send(res, 200, { ok: true, voice: setVoice(body) }), { fails: fixableOr(500) }),
-  post("/api/voice/speak", { text: sent }, async ({ res, body }) => {
-    const { audio, cached } = await speak(body.text);
+  post("/api/voice/speak", { text: sent, timed: isTrue }, async ({ res, body }) => {
+    const { audio, cached, starts } = await speak(body.text, { timed: body.timed });
+    // With its timings (a walkthrough's narration): the same speech and when each character is said, as JSON.
+    if (body.timed) return send(res, 200, { audio: audio.toString("base64"), starts, cached });
     res.writeHead(200, { "content-type": "audio/mpeg", "content-length": audio.length, "cache-control": "no-store", "x-content-type-options": "nosniff", "x-voice-cached": cached ? "1" : "0" });
     return res.end(audio);
   }, { fails: fixableOr(500) }),

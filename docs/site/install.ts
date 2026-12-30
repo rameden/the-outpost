@@ -1,5 +1,6 @@
 // Getting Outpost, written once: the Tour's last chapter and the Promo page's last section both show
-// these. The README's "Quick start" says the same five commands; when one changes, change it in both.
+// these. The README's "Install and first run" says the same five commands, and the site build's
+// test holds it to these: when one changes, change it in both.
 import type { Install } from "./shape.ts";
 
 export const INSTALL: Install = {

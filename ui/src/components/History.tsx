@@ -543,6 +543,12 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           {onStartTicket && (
             <NavItem icon="flag" title="Pick up a ticket: choose it, check its details, say where and who, and start" onClick={onStartTicket}>Start a ticket</NavItem>
           )}
+          <NavItem icon="activity" current={here(view.kind === "activity")}
+            title={inbox.total ? `${inboxLabel(inbox)}: open the Inbox` : `What the ${w("camp")} has spent and been doing: usage, stats, automatic work, scheduled jobs and the inbox`}
+            {...(inbox.total > 0 ? { count: inbox.total, needs: inbox.waiting > 0, countTitle: `${inbox.total} in the inbox` } : {})}
+            onClick={() => setView(inbox.total ? { kind: "activity", tab: "inbox" } : { kind: "activity" })}>
+            Activity
+          </NavItem>
           <NavItem icon="folder" current={here(view.kind === "projects")} onClick={() => setView({ kind: "projects" })}
             after={<Button variant="quiet" small icon="plus" aria-label="Create project" title="Create project" onClick={onNewProject} />}>
             Projects
@@ -554,12 +560,6 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           {slackThere && (
             <NavItem icon="at" current={here(view.kind === "slack")} title="Slack, to read: your channels, their messages and threads" onClick={() => setView({ kind: "slack" })}>Slack</NavItem>
           )}
-          <NavItem icon="activity" current={here(view.kind === "activity")}
-            title={inbox.total ? `${inboxLabel(inbox)}: open the Inbox` : `What the ${w("camp")} has spent and been doing: usage, stats, automatic work, scheduled jobs and the inbox`}
-            {...(inbox.total > 0 ? { count: inbox.total, needs: inbox.waiting > 0, countTitle: `${inbox.total} in the inbox` } : {})}
-            onClick={() => setView(inbox.total ? { kind: "activity", tab: "inbox" } : { kind: "activity" })}>
-            Activity
-          </NavItem>
           <NavItem {...hook("memory")} icon="layers" current={here(view.kind === "memory")} title={`What the ${w("crew")} remembers, and the ${w("camp")}'s wiki`} onClick={() => setView({ kind: "memory" })}>
             Memory
           </NavItem>

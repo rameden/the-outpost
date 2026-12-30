@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The public site at https://outpostmae.app, from your own AWS account: the landing page
-# (docs/landing.html) at /, the Tour (docs/index.html) at /about and the Parts Catalog
-# (docs/parts.html) at /parts.
+# The public site at https://outpostmae.app, from your own AWS account: the Promo page
+# (docs/landing.html) at /, the Tour (docs/index.html) at /about, the Films page (docs/films.html)
+# at /films and the Parts Catalog (docs/parts.html) at /parts, with what they load beside them:
+# the fonts at /fonts/, the screenshots at /shots/ and the films at /films/<name>.html.
 #
 #   visitor ──HTTPS──▶ CloudFront (ACM certificate) ──▶ private S3 bucket (index.html, about.html, …)
 #                ▲
@@ -11,13 +12,20 @@
 # takes certificates from. Only the apex and www records are touched: subdomains and anything
 # else in the zone are left as they are.
 #
-#   scripts/site.sh setup    make (or update) the stack, then put the page up; first run ~5–15 minutes
+#   scripts/site.sh setup    make (or update) the stack, then put the pages up; first run ~5–15 minutes
 #   scripts/site.sh deploy   put the current pages up and clear CloudFront's cache
-#   scripts/site.sh status   the stack, the DNS answers, and whether the page answers over HTTPS
+#   scripts/site.sh status   the stack, the DNS answers, and whether the pages answer over HTTPS
+#   scripts/site.sh stage [folder]   write the site as deploy would put it up into a folder (a new
+#                            temporary one when none is named) and stop: nothing is uploaded, and
+#                            it needs no AWS at all. Serve the folder to look before a deploy.
 #
-# Needs the AWS CLI signed in to the account that holds the hosted zone (aws login, or
-# AWS_PROFILE=… for another profile). Settings: SITE_DOMAIN (default outpostmae.app) and
-# SITE_STACK (default outpostmae-site).
+# The three pages are built files (npm run site:build writes them from docs/site/). What goes up
+# with them is what they name and nothing else: a font, a screenshot or a film a page names that
+# isn't there stops the deploy before anything is uploaded.
+#
+# setup, deploy and status need the AWS CLI signed in to the account that holds the hosted zone
+# (aws login, or AWS_PROFILE=… for another profile). Settings: SITE_DOMAIN (default outpostmae.app)
+# and SITE_STACK (default outpostmae-site).
 
 set -euo pipefail
 
@@ -27,6 +35,7 @@ REGION=us-east-1
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TEMPLATE="$ROOT/infra/site.yaml"
 DOCS="$ROOT/docs"
+FONTS="$ROOT/ui/src/styles/fonts"   # the app's own, which the pages and the films are set in
 
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 die() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
@@ -75,40 +84,85 @@ cmd_setup() {
   cmd_deploy
 }
 
+# Every file of one kind the given pages name, one a line: `named shots a.html b.html` prints
+# plan-light.webp, plan-dark.webp… (A page writes them as shots/<name>, a film as ../fonts/<name>.)
+named() {
+  local kind="$1" ext; shift
+  case "$kind" in fonts) ext=woff2 ;; shots) ext=webp ;; films) ext=html ;; esac
+  { grep -ohE "(^|[^a-z0-9.-])$kind/[a-z0-9-]+\\.$ext" "$@" || true; } | sed -E "s|.*$kind/||" | sort -u
+}
+
+# The site as it goes up, written into the folder given: the pages with their links pointed at the
+# public addresses, and beside them every font, screenshot and film they name. No AWS. It stops,
+# with nothing half-made left to upload, when a page or a file a page names isn't there.
+stage() {
+  local out="$1" f
+  for f in landing.html index.html films.html parts.html brand/favicon.svg og.png; do [[ -f "$DOCS/$f" ]] || die "No file at $DOCS/$f"; done
+  mkdir -p "$out/films" "$out/brand" "$out/shots" "$out/fonts"
+  # The Promo page is the home page; its links to the Tour go to /about.
+  sed -e 's|href="index.html"|href="/about"|g' "$DOCS/landing.html" > "$out/index.html"
+  # The Tour, at /about. Served by no outpost, it wears the Guild pack and its logo goes to the top
+  # of the page. Its links to the Films page go to /films, and to the Promo page to / on this site.
+  sed -e 's|href="films.html|href="/films|g' -e 's|href="https://outpostmae.app/"|href="/"|g' "$DOCS/index.html" > "$out/about.html"
+  # The Films page, at /films. Its links to the Tour go to /about, and to the Promo page to /.
+  sed -e 's|href="index.html"|href="/about"|g' -e 's|href="https://outpostmae.app/"|href="/"|g' "$DOCS/films.html" > "$out/films.html"
+  # The Parts Catalog (scripts/parts-site.ts writes it): one file with everything in it. Its links
+  # to the Tour and the Promo page go to /about and /.
+  sed -e 's|href="index.html"|href="/about"|g' -e 's|href="landing.html"|href="/"|g' "$DOCS/parts.html" > "$out/parts.html"
+  local pages=("$out/index.html" "$out/about.html" "$out/films.html") name missing=""
+  # The films the pages frame and link: each is a page of its own, at /films/<name>.html.
+  for name in $(named films "${pages[@]}"); do
+    if [[ -f "$DOCS/films/$name" ]]; then cp "$DOCS/films/$name" "$out/films/"; else missing+="  docs/films/$name"$'\n'; fi
+  done
+  # The screenshots the pages show: the ones they name, and no others from docs/shots.
+  for name in $(named shots "${pages[@]}"); do
+    if [[ -f "$DOCS/shots/$name" ]]; then cp "$DOCS/shots/$name" "$out/shots/"; else missing+="  docs/shots/$name"$'\n'; fi
+  done
+  # The fonts the pages and the films are set in: the app's own, at /fonts/.
+  local films=(); for f in "$out"/films/*.html; do [[ -f "$f" ]] && films+=("$f"); done
+  for name in $(named fonts "${pages[@]}" ${films[@]+"${films[@]}"}); do
+    if [[ -f "$FONTS/$name" ]]; then cp "$FONTS/$name" "$out/fonts/"; else missing+="  ui/src/styles/fonts/$name"$'\n'; fi
+  done
+  [[ -z "$missing" ]] || die "The pages name files that aren't there. Nothing was uploaded."$'\n'"$missing"
+  # The favicon, the picture a link preview shows (og:image: the mark and the name, 1200x630), and
+  # what a crawler may read.
+  cp "$DOCS/brand/favicon.svg" "$out/brand/"
+  cp "$DOCS/og.png" "$out/og.png"
+  printf 'User-agent: *\nAllow: /\n' > "$out/robots.txt"
+}
+
+# The staged files as addresses under the folder, one a line, in a fixed order.
+staged() { (cd "$1" && find . -type f | sed 's|^\./||' | LC_ALL=C sort); }
+
+cmd_stage() {
+  local out="${1:-}"
+  if [[ -z "$out" ]]; then out="$(mktemp -d)"; else mkdir -p "$out"; [[ -z "$(ls -A "$out")" ]] || die "$out isn't empty. Name a new folder, or none for a temporary one."; fi
+  stage "$out"
+  staged "$out"
+  say "Staged in $out: $(staged "$out" | wc -l | tr -d ' ') files, $(du -sk "$out" | cut -f1) KB. Nothing was uploaded."
+}
+
 cmd_deploy() {
   signed_in
-  local f; for f in landing.html index.html parts.html films/ground-to-sky.html; do [[ -f "$DOCS/$f" ]] || die "No page at $DOCS/$f"; done
   stack_exists || die "No stack $STACK yet. Run: scripts/site.sh setup"
   local bucket dist
   bucket="$(output BucketName)"; dist="$(output DistributionId)"
   out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT   # global: the trap runs after this function returns
-  # The landing page is the home page; its links to the Tour go to /about and to the Parts Catalog to /parts.
-  sed -e 's|href="index.html"|href="/about"|g' -e 's|href="parts.html"|href="/parts"|g' "$DOCS/landing.html" > "$out/index.html"
-  # The Parts Catalog (scripts/parts-site.ts writes it): one file with everything in it. Its links
-  # to the Tour and the landing page go to /about and /.
-  sed -e 's|href="index.html"|href="/about"|g' -e 's|href="landing.html"|href="/"|g' "$DOCS/parts.html" > "$out/parts.html"
-  # The Tour as it is: served by no camp, it wears the Guild pack (or the one a visitor picks) and
-  # its logo goes to the top of the page, not to mission control. Its own address is /about.
-  sed 's|"https://outpostmae.app/"|"https://outpostmae.app/about"|g' "$DOCS/index.html" > "$out/about.html"
-  # The film the landing page plays (and links to), its favicon, the screenshots it shows, and
-  # the picture a link preview shows (og:image: the mark and the name, 1200x630).
-  mkdir -p "$out/films" "$out/brand" "$out/shots"
-  cp "$DOCS/films/ground-to-sky.html" "$out/films/"
-  cp "$DOCS/brand/favicon.svg" "$out/brand/"
-  local s; for s in plan run today; do cp "$DOCS/shots/$s-dark.webp" "$DOCS/shots/$s-light.webp" "$out/shots/"; done
-  [[ -f "$DOCS/og.png" ]] && cp "$DOCS/og.png" "$out/og.png"
-  printf 'User-agent: *\nAllow: /\n' > "$out/robots.txt"
+  stage "$out"
   say "Uploading to s3://$bucket …"
   put() { aws s3 cp "$out/$1" "s3://$bucket/$1" --region "$REGION" --content-type "$2" --cache-control "$3" --only-show-errors; }
-  local html="text/html; charset=utf-8" short="public, max-age=300" long="public, max-age=86400"
-  put index.html "$html" "$short"
-  put about.html "$html" "$short"
-  put parts.html "$html" "$short"
-  put films/ground-to-sky.html "$html" "$short"
-  put brand/favicon.svg "image/svg+xml" "$long"
-  for f in "$out"/shots/*.webp; do put "shots/${f##*/}" "image/webp" "$long"; done
-  put robots.txt "text/plain; charset=utf-8" "$long"
-  [[ -f "$out/og.png" ]] && put og.png "image/png" "$long"
+  local html="text/html; charset=utf-8" short="public, max-age=300" long="public, max-age=86400" f
+  for f in $(staged "$out"); do
+    case "$f" in
+      *.html) put "$f" "$html" "$short" ;;
+      *.woff2) put "$f" "font/woff2" "$long" ;;
+      *.webp) put "$f" "image/webp" "$long" ;;
+      *.svg) put "$f" "image/svg+xml" "$long" ;;
+      *.png) put "$f" "image/png" "$long" ;;
+      robots.txt) put "$f" "text/plain; charset=utf-8" "$long" ;;
+      *) die "Staged $f, and nothing says what kind of file it is." ;;
+    esac
+  done
   say "Clearing CloudFront's cache…"
   aws cloudfront create-invalidation --distribution-id "$dist" --paths "/*" \
     --query Invalidation.Id --output text >/dev/null
@@ -128,7 +182,10 @@ cmd_status() {
   echo "DNS www.$DOMAIN: $(dig +short "www.$DOMAIN" A | head -3 | tr '\n' ' ')"
   echo "https://$DOMAIN/ → $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$DOMAIN/" || echo 'no answer')"
   echo "https://$DOMAIN/about → $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$DOMAIN/about" || echo 'no answer')"
+  echo "https://$DOMAIN/films → $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$DOMAIN/films" || echo 'no answer')"
   echo "https://$DOMAIN/parts → $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$DOMAIN/parts" || echo 'no answer')"
+  # A font, asked for as a film in the Tour's sandboxed frame asks: the answer has to say any origin may read it.
+  echo "https://$DOMAIN/fonts/outpost-sans-regular.woff2 → $(curl -s -o /dev/null -H 'Origin: null' -w '%{http_code}' --max-time 10 "https://$DOMAIN/fonts/outpost-sans-regular.woff2" || echo 'no answer'), access-control-allow-origin: $(curl -s -o /dev/null -D - -H 'Origin: null' --max-time 10 "https://$DOMAIN/fonts/outpost-sans-regular.woff2" | tr -d '\r' | awk -F': ' 'tolower($1)=="access-control-allow-origin"{print $2}' | head -1)"
   echo "https://www.$DOMAIN/ → $(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "https://www.$DOMAIN/" || echo 'no answer')"
 }
 
@@ -136,5 +193,6 @@ case "${1:-}" in
   setup) cmd_setup ;;
   deploy) cmd_deploy ;;
   status) cmd_status ;;
-  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  stage) cmd_stage "${2:-}" ;;
+  *) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
