@@ -1,6 +1,7 @@
 // Today: the page the camp opens on, and where the logo takes you.
 //
 // It's one screen, with the message box in the middle of it: the crew as a constellation (HomeCrew.tsx),
+// which the pull requests that merged since you last looked cross as shooting stars (ShootingStars.tsx),
 // the greeting with what's waiting on you, the message box, then a few rows to start with (the last
 // conversation, the first thing in the Inbox, the next ticket), plans you approved to start later, offers
 // and the night's report. The rest is on the shelf along the bottom (HomeShelf.tsx), a tab each:
@@ -43,7 +44,7 @@ import { Confirm } from "./Confirm.tsx";
 import { HomeCrew } from "./HomeCrew.tsx";
 import { Column, Shelf, type ShelfTab } from "./HomeShelf.tsx";
 import { HomeSky, type HomeSkyHandle } from "./HomeSky.tsx";
-import { ZoneBoundary } from "./ErrorBoundary.tsx";
+import { ErrorBoundary, ZoneBoundary } from "./ErrorBoundary.tsx";
 import { NightCard } from "./NightCard.tsx";
 import { BriefMemory } from "./BriefMemory.tsx";
 import { TrickOrTreat } from "../trickortreat/TrickOrTreat.tsx";
@@ -57,6 +58,8 @@ import { quietFor } from "../../../src/shared/ticketstate.ts";
 import { ticketTone } from "../utils/tracker.ts";
 // The week is behind a tab, so it's fetched when it's wanted (App.tsx fetches it ahead, a moment after the page is drawn).
 export const WeekCalendar = lazyView(() => import("./WeekCalendar.tsx").then((m) => ({ default: m.WeekCalendar })));
+// The shooting stars are fetched when the brief has a merged pull request to show; one that can't be drawn is done without.
+const ShootingStars = lazyView(() => import("./ShootingStars.tsx").then((m) => ({ default: m.ShootingStars })));
 
 const said = (status: string) => { const s = status.replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); }; // "Stopped", "Over budget"
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
@@ -459,7 +462,9 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
   return (<>
     <HomeSky ref={sky} />
     <div className="feed pc-dock-feed proj-page home">
-      <HomeCrew S={S} store={store} onAsk={onAsk} onOpenAgent={onOpenAgent} onAdd={onAddCrew} />
+      <HomeCrew S={S} store={store} onAsk={onAsk} onOpenAgent={onOpenAgent} onAdd={onAddCrew}>
+        {!!b?.done.merged.length && <ErrorBoundary fallback={() => null}><Suspense fallback={null}><ShootingStars merged={b.done.merged} /></Suspense></ErrorBoundary>}
+      </HomeCrew>
       <header className="home-hero">
         <h2>{greeting(now, home?.name)}</h2>
         <div className="home-lead">

@@ -560,3 +560,16 @@ test("an earlier day's brief that couldn't be read is said, and the page goes ba
   expect(picker.value).toBe("");
   expect(screen.queryByText(/There's no brief yet/)).toBeNull();
 });
+
+test("the pull requests that merged since last time cross the crew's constellation as shooting stars, each a link to its own", async () => {
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })); // (motion is fine)
+  localStorage.removeItem("camp-stars-seen");
+  camp({ "/api/home": page() });
+  const member = (id: string, name: string) => ({ id, name, role: `${name}'s work`, emoji: "" });
+  show({ S: { ...S, characters: [member("quartermaster", "Quartermaster"), member("scout", "Scout")] } as unknown as CampState });
+  await loaded();
+  const sky = document.querySelector(".crew-sky")!;
+  const star = await waitFor(() => { const a = sky.querySelector<HTMLAnchorElement>("a.shooting-star"); expect(a).not.toBeNull(); return a!; }, { timeout: 4000 });
+  expect([star.getAttribute("href"), star.target, star.textContent]).toEqual(["https://github.com/acme/web/pull/6", "_blank", "Merged: #6 Merged one"]);
+  localStorage.removeItem("camp-stars-seen");
+});
