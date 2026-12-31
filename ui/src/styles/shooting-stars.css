@@ -1,0 +1,25 @@
+/* ---------- Shooting stars over Today's crew (components/ShootingStars.tsx) ----------
+   A merged pull request crosses the constellation's box from its left edge to its right, falling a little, and
+   fades in and out at the ends. Only the star itself takes the pointer: the layer and its path let everything
+   under them be pressed. Under the pointer it stops where it is and says which pull request it is.
+   It moves by a transform alone (the layer is a container, so the far edge is 100cqw away), so nothing on the
+   page is laid out again while it crosses. The stylesheet comes with the stars, after the page's own. */
+.sky-shoot { position: absolute; inset: 0; z-index: 1; container-type: size; pointer-events: none; }
+.sky-shoot-path { position: absolute; left: 0; top: var(--top); width: 100%; height: 0; rotate: var(--tilt); transform-origin: 0 50%; }
+.shooting-star { position: absolute; left: -72px; top: -14px; width: 72px; height: 28px; opacity: 0; pointer-events: auto; cursor: pointer;
+  animation: shooting-star var(--secs) linear both; }
+.shooting-star:hover { animation-play-state: paused; }
+@keyframes shooting-star {
+  from { translate: 0 0; opacity: 0; }
+  8%, 88% { opacity: 1; }
+  to { translate: 100cqw 0; opacity: 0; }
+}
+.shooting-star-head { position: absolute; right: 9px; top: 9px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 6px 2px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 18px 6px color-mix(in srgb, var(--accent) 25%, transparent); }
+.shooting-star-tail { position: absolute; right: 14px; top: 13px; width: 160px; height: 2px; border-radius: 1px; pointer-events: none;
+  background: linear-gradient(to left, color-mix(in srgb, var(--accent) 85%, transparent), transparent); }
+.shooting-star-name { display: none; position: absolute; right: 0; top: 100%; max-width: 320px; padding: 2px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  rotate: calc(-1 * var(--tilt)); transform-origin: 100% 0; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-xs);
+  background: var(--surface); box-shadow: var(--shadow); color: var(--text); font: 600 12px/1.5 var(--sans); }
+.shooting-star:hover .shooting-star-name { display: block; }
+@media (prefers-reduced-motion: reduce) { .sky-shoot { display: none; } }

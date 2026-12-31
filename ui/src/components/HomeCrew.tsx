@@ -1,8 +1,9 @@
 // The crew over Today's greeting, as a constellation: the Quartermaster in the middle and the others
 // round them, each a star you can press. The ring puts their name in the message box; the name under it
 // opens their page. While somebody is working, their line says what on. It stands in for the crew bar,
-// which is put away while Today is on.
-import type { CSSProperties } from "react";
+// which is put away while Today is on. What Today hands it is drawn over them: the merged pull requests'
+// shooting stars (ShootingStars.tsx).
+import type { CSSProperties, ReactNode } from "react";
 import { Avatar, Button, LinkButton } from "../parts/parts.tsx";
 import { AvatarCostume } from "./Costume.tsx";
 import { partCrew, ringOf } from "./CrewPicture.tsx";
@@ -43,6 +44,7 @@ type CrewSkyProps = {
   onAsk?: (handle: string) => void;
   onOpenAgent?: (id: string) => void;
   onAdd?: () => void;
+  children?: ReactNode;
 };
 
 function Working({ store, name }: { store: FeedStore; name: string }) {
@@ -53,7 +55,7 @@ function Working({ store, name }: { store: FeedStore; name: string }) {
   return <span className="crew-star-line" data-status={st.status} title={line}>{line}</span>;
 }
 
-export function HomeCrew({ S, store, onAsk, onOpenAgent, onAdd }: CrewSkyProps) {
+export function HomeCrew({ S, store, onAsk, onOpenAgent, onAdd, children }: CrewSkyProps) {
   const members = (S.characters ?? []).filter(takesQuests);
   if (!members.length) return null;
   const { at, row } = crewSpots(members);
@@ -87,6 +89,7 @@ export function HomeCrew({ S, store, onAsk, onOpenAgent, onAdd }: CrewSkyProps) 
       <ul className="crew-sky-stars" aria-label={`The ${w("crew")}`}>{members.filter((c) => at.has(c.id)).map(star)}</ul>
       {row.length > 0 && <ul className="crew-sky-row" aria-label={`More of the ${w("crew")}`}>{members.filter((c) => row.includes(c.id)).map(star)}</ul>}
       {onAdd && <Button variant="quiet" icon="plus" className="crew-sky-add" aria-label={`Add ${a("member")}`} title={`Add ${a("member")}`} onClick={onAdd} />}
+      {children}
     </div>
   );
 }
