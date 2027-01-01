@@ -2,8 +2,9 @@
 // the card itself on their page: opened from About, flipped, and saved.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { tradingCards } from "../stores/prefs.store.ts";
 import type { AgentDetail } from "../types/camp.ts";
 import { took } from "../utils/format.ts";
 import { FOIL_AT, GROUND, PICTURE, SPARKS, cardOf, deepened, drawCard, foilLine, foilOf, pictureName, shortRole } from "../utils/tradingcard.ts";
@@ -11,7 +12,7 @@ import { setWords } from "../utils/words.ts";
 import { About } from "./About.tsx";
 import { TradingCard } from "./TradingCard.tsx";
 
-afterEach(() => { cleanup(); setWords(undefined); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); setWords(undefined); vi.restoreAllMocks(); localStorage.clear(); });
 
 const css = readFileSync(join(__dirname, "..", "styles", "trading-card.css"), "utf8");
 const counts = { finished: 32, best: 12, second: 0, long: 0, jobs: 0, projects: 2, skilled: 0, company: 0, ups: 0 };
@@ -150,6 +151,16 @@ test("About has the way to the card under their badges, and none with badges off
   fireEvent.click(screen.getByRole("button", { name: "Show their card" }));
   const dialog = await screen.findByRole("dialog", { name: "Trading card" });
   expect(dialog.querySelector(".tcard-name")!.textContent).toBe("Scout");
+});
+
+test("with trading cards switched off in Appearance, About has no way to one, and switching them on brings it back", () => {
+  tradingCards.set(false);
+  render(<About a={scout()} />);
+  expect(screen.getByRole("list", { name: "The Scout's badges" })).toBeTruthy(); // their badges are still there
+  expect(screen.queryByRole("button", { name: "Show their card" })).toBeNull();
+  expect(screen.queryByText("Trading card")).toBeNull();
+  act(() => tradingCards.set(true));
+  expect(screen.getByRole("button", { name: "Show their card" })).toBeTruthy();
 });
 
 test("the card's words follow the theme pack that's on", () => {

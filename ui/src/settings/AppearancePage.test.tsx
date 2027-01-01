@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { camp, posts, show, stubPosts } from "./settings.fixtures.tsx";
+import { tradingCards } from "../stores/prefs.store.ts";
 import { wearPack } from "../stores/themes.store.ts";
 
 beforeEach(stubPosts);
@@ -301,10 +302,28 @@ test("colours are picked for the mode showing: a sun and a moon mark what light 
   delete document.documentElement.dataset.theme; delete document.documentElement.dataset.palette; localStorage.clear();
 });
 
-test("Appearance has no switch for another layout: the meter's is its only one", () => {
+test("Appearance has no switch for another layout: the meter's and the trading cards' are its only ones", () => {
   localStorage.clear();
   show("appearance");
-  expect(screen.getAllByRole("checkbox").map((box) => box.getAttribute("aria-label"))).toEqual(["Show context and limits in the message box"]);
+  expect(screen.getAllByRole("checkbox").map((box) => box.getAttribute("aria-label"))).toEqual(["Show context and limits in the message box", "Trading cards"]);
+});
+
+test("Appearance switches the crew's trading cards off and on: on until you choose, and this browser keeps the choice", () => {
+  localStorage.clear();
+  show("appearance");
+  const row = rowOf("Trading cards");
+  expect(row.textContent).toMatch(/Off takes the button away and changes nothing else/);
+  expect(row.textContent).toMatch(/Remembered in this browser/);
+  const box = within(row as HTMLElement).getByRole("checkbox", { name: "Trading cards" }) as HTMLInputElement;
+  expect(box.checked).toBe(true);
+  expect(tradingCards.get()).toBe(true);
+  fireEvent.click(box);
+  expect(tradingCards.get()).toBe(false);
+  expect((within(rowOf("Trading cards") as HTMLElement).getByRole("checkbox", { name: "Trading cards" }) as HTMLInputElement).checked).toBe(false);
+  expect(posts).toEqual([]); // nothing is asked of the camp
+  fireEvent.click(box);
+  expect(tradingCards.get()).toBe(true);
+  localStorage.clear();
 });
 
 test("Appearance says where crew badges show: on until you choose, the camp keeps the choice, and Off says they're still counted", () => {
