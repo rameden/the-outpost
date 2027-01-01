@@ -10,9 +10,9 @@ export async function copyText(text: string): Promise<void> {
   catch { throw new Error(CLIPBOARD_REFUSED); }
 }
 
-// A file the page hands to the browser to save, named `name`.
-export function saveFile(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+// A file the page hands to the browser to save, named `name`: its text, or what's in it already (a picture).
+export function saveFile(name: string, what: string | Blob, type: string) {
+  const url = URL.createObjectURL(new Blob([what], { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;

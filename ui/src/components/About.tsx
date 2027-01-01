@@ -1,16 +1,23 @@
 // What a crew member is: their stats, badges, personality, what they handle and don't, model, names,
 // tools, skills and workspace. The About tab of their page (AgentDrawer.tsx), and the member's
-// info in Settings.
+// info in Settings. Under their badges is the way to their trading card (TradingCard.tsx), a side
+// feature fetched when it's opened.
 
+import { useState } from "react";
 import { money, took, when, guessLine } from "../utils/format.ts";
 import type { AgentDetail } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { CrewBadgeShelf, Facts, Pill, Stat, StatRow, Tag, TagList } from "../parts/parts.tsx";
+import { Button, CrewBadgeShelf, Facts, Pill, Stat, StatRow, Tag, TagList } from "../parts/parts.tsx";
+import { lazyView } from "../services/build.service.ts";
 import { badgesWord, streakLine, streakWord } from "../utils/crewbadges.ts";
 import { shelfItems } from "../utils/crewshelf.ts";
+import { OverlayBoundary } from "./ErrorBoundary.tsx";
+
+const TradingCard = lazyView(() => import("./TradingCard.tsx").then((m) => ({ default: m.TradingCard })));
 
 export function About({ a }: { a: AgentDetail }) {
   const s = a.stats;
+  const [card, setCard] = useState(false);
   return (
     <>
       <StatRow label="Their runs">
@@ -25,6 +32,8 @@ export function About({ a }: { a: AgentDetail }) {
         ...(a.badges ? [
           [badgesWord(), <CrewBadgeShelf label={`The ${a.name}'s ${badgesWord().toLowerCase()}`} items={shelfItems(a.badges)} />],
           [streakWord(), streakLine(a.badges.streak, a.badges.counts.best) || "Not yet"],
+          // Their trading card: the same badges and figures as a card to flip, or to save as a picture.
+          ["Trading card", <Button small onClick={() => setCard(true)}>Show their card</Button>],
         ] as Array<[string, React.ReactNode]> : []),
         ["Personality", a.personality],
         ["Handles", a.handles],
@@ -36,6 +45,7 @@ export function About({ a }: { a: AgentDetail }) {
         ["Skills", a.skills.length ? a.skills.map((k) => <div key={`${k.owner}/${k.name}`}><b>{k.owner === "shared" ? "shared/" : ""}{k.name}</b>{k.always && <Pill tone="live" title={`Its instructions are in every one of this ${w("crew")} member's prompts (set under Settings → Skills)`}>Always on</Pill>} <span className="meta">{k.description}</span></div>) : "None yet"],
         ["Workspace", <code>camp/agents/{a.id}/</code>],
       ]} />
+      {card && <OverlayBoundary name="The trading card" onClose={() => setCard(false)}><TradingCard a={a} onClose={() => setCard(false)} /></OverlayBoundary>}
     </>
   );
 }
