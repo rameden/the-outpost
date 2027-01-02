@@ -7,9 +7,11 @@
 // and decide.ts); the rest are their neighbours.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
-enterSandbox("shell-reader");
+const HERE = enterSandbox("shell-reader");
 const { shellRule, autoApproval, ruleNote } = await import("./shell.service.ts");
 const { setShellLists, setApprovalLevel } = await import("../outposts/settings.service.ts");
 const { journals } = await import("./oplog.service.ts");
@@ -370,7 +372,8 @@ test("second review: named beside a variable, or in what the line itself pipes i
     "[[ -f x && -d y ]] && ls", "[[ -d node_modules ]] || npm ci", "if [[ $x == a* ]]; then echo y; fi", "x=1; ((x++)); echo $x", "npm test &> out.log", "echo a &>/dev/null"]) assert.equal(hit(cmd), "none", JSON.stringify(cmd));
   // The limits, pinned. A variable that is the whole of what another program is handed, a program
   // that reads its commands from a pipe the line doesn't spell out, and what a file or a setting kept
-  // elsewhere goes on to run: out of sight, as the Approvals page says.
+  // elsewhere goes on to run: out of sight, as the Approvals page says. (A script the line names is
+  // read only where the caller says where the line runs: the last test here. None is said here.)
   for (const cmd of ["ssh host \"$CMD\"", "docker exec c $CMD", "cat cmds | at now", "cat cmds | parallel", "curl -s https://x | awk -f -", "ln -s /usr/bin/git g; ./g -C . push", "git config alias.p push && git p",
     "HOME=/tmp/x git st", "XDG_CONFIG_HOME=/tmp/x git st", "printf 'git -C . push' > x; sh x", "bash script.sh", "npm run release", "make deploy", "git mypush"]) assert.equal(hit(cmd), "none", JSON.stringify(cmd));
   lists({});
@@ -383,4 +386,97 @@ test("second review: a start of a long option counts as the option", () => {
   for (const cmd of ["wc --lines package.json", "date --utc", "git log --oneline -5", "git diff --stat", "git diff --cached"]) assert.equal(auto(cmd), "builtin", JSON.stringify(cmd));
   // Older than this change, and left: on a disk that ignores case these are .env and camp/agents.
   for (const cmd of ["wc .ENV", "ls Camp/Agents"]) assert.equal(auto(cmd), "builtin", JSON.stringify(cmd));
+});
+
+// A rule is tried on the scripts a line names too, where the caller says where the line runs (the
+// crew's shell tool does). So a line you allowed asks again once its script names a command one
+// of your rules is about.
+test("a rule meets a command named in a script the line runs", () => {
+  setApprovalLevel("safe");
+  const put = (rel: string, text: string | Buffer) => { mkdirSync(join(HERE, rel, ".."), { recursive: true }); writeFileSync(join(HERE, rel), text); };
+  const at: { folders: string[]; vars?: Record<string, string> } = { folders: [HERE] };
+  const ran = (cmd: string, scripts = at) => autoApproval(cmd, { sandbox: true, scripts });
+  const found = (cmd: string, scripts = at) => shellRule(cmd, [], scripts);
+  const ALLOWED = ["sh scripts/ship.sh", "bash -eu scripts/ship.sh *", "./scripts/ship.sh", "node scripts/release.js *", "node --require ./scripts/pre.js scripts/release.js", "python3 tools/sync.py", "npm run ship", "npm test",
+    "pnpm ship", "yarn ship", "bun run ship", "npx tsx scripts/release.ts", "bin/tool *", "sh big.sh", "npm run build", "sh notes.sh"];
+  lists({ allow: ALLOWED, deny: ["git push*", "rm -rf *"], ask: ["npm install*", "docker compose down"] });
+
+  // As you allowed them: nothing in what they run is what a rule is about.
+  put("scripts/ship.sh", "#!/bin/sh\nset -e\nnpm run build\necho shipped\n");
+  put("scripts/release.js", "console.log('tagging')\n");
+  put("scripts/release.ts", "console.log('tagging')\n");
+  put("scripts/pre.js", "process.env.X = '1'\n");
+  put("tools/sync.py", "print('in sync')\n");
+  put("bin/tool", Buffer.concat([Buffer.from("7f454c46", "hex"), Buffer.from("\0\0git push origin main\0")])); // a compiled program isn't read
+  put("package.json", JSON.stringify({ scripts: { ship: "node scripts/release.js", test: "node --test", build: "tsc -p ." } }));
+  const lines = ["sh scripts/ship.sh", "bash -eu scripts/ship.sh now", "./scripts/ship.sh", "node scripts/release.js --now", "node --require ./scripts/pre.js scripts/release.js", "python3 tools/sync.py", "npm run ship", "npm test",
+    "pnpm ship", "yarn ship", "bun run ship", "npx tsx scripts/release.ts", "bin/tool --now", "npm run build"];
+  for (const cmd of lines) { assert.equal(found(cmd), null, JSON.stringify(cmd)); assert.equal(ran(cmd), "yours", JSON.stringify(cmd)); }
+
+  // The same lines, once the script says something else. Each asks, and says which script.
+  put("scripts/ship.sh", "#!/bin/sh\nset -e\nnpm run build\ncd dist && git push origin main --force\n");
+  for (const cmd of ["sh scripts/ship.sh", "bash -eu scripts/ship.sh now", "./scripts/ship.sh", "sudo sh scripts/ship.sh", "timeout 60 ./scripts/ship.sh", "sh -c 'sh scripts/ship.sh'", "source scripts/ship.sh", ". scripts/ship.sh",
+    "TZ=UTC sh scripts/ship.sh 2>&1 | tail -20"]) {
+    const hit = found(cmd);
+    assert.deepEqual(hit && { ...hit, script: hit.script?.replace(/^\.\//, "") }, { verdict: "ask", rule: "git push*", unsure: true, said: true, script: "scripts/ship.sh" }, JSON.stringify(cmd));
+    assert.equal(ran(cmd), null, JSON.stringify(cmd));
+  }
+  assert.match(ruleNote(found("sh scripts/ship.sh")!), /runs scripts\/ship\.sh, which names what your rule "git push\*" is about/);
+  put("scripts/release.js", "const { execSync } = require('node:child_process');\nexecSync('rm -fr build', { stdio: 'inherit' });\n");
+  assert.equal(found("node scripts/release.js --now")?.rule, "rm -rf *");
+  assert.equal(ran("node scripts/release.js --now"), null);
+  put("scripts/release.js", "console.log('tagging')\n");
+  put("scripts/pre.js", "require('node:child_process').spawnSync('sudo', ['git', '-C', 'web', 'push'])\n"); // what it's told to load first is read as well
+  assert.equal(found("node --require ./scripts/pre.js scripts/release.js")?.script, "./scripts/pre.js");
+  put("scripts/release.ts", "await $`npm i left-pad`\n");
+  assert.equal(found("npx tsx scripts/release.ts")?.rule, "npm install*");
+  put("tools/sync.py", "import subprocess\nsubprocess.run('docker compose down', shell=True)\nsubprocess.run(['docker', 'compose', 'down', '--volumes'])\n"); // a rule with no * at its end: where the command ends in a file isn't known
+  assert.equal(found("python3 tools/sync.py")?.rule, "docker compose down");
+
+  // A package.json script, with its pre and post, from the nearest package.json.
+  put("package.json", JSON.stringify({ scripts: { ship: "node scripts/release.js && git push --tags", pretest: "rm -rf coverage", test: "node --test", build: "tsc -p ." } }));
+  for (const cmd of ["npm run ship", "npm run-script ship", "npm --silent run ship -- --now", "pnpm ship", "pnpm run ship", "yarn ship", "yarn run ship", "bun run ship"]) {
+    assert.equal(found(cmd)?.script, 'the "ship" script in package.json', JSON.stringify(cmd));
+    assert.equal(ran(cmd), null, JSON.stringify(cmd));
+  }
+  assert.equal(found("npm test")?.rule, "rm -rf *");
+  assert.equal(found("npm t")?.rule, "rm -rf *");
+  assert.equal(ran("npm run build"), "yours");
+  mkdirSync(join(HERE, "packages/app/src"), { recursive: true });
+  assert.equal(found("npm run ship", { folders: [join(HERE, "packages/app/src")] })?.rule, "git push*");
+  assert.equal(found("cd packages/app && npm run ship", { folders: [join(HERE, "packages/app"), HERE] })?.rule, "git push*");
+
+  // Where the line runs is the caller's to say: the file is looked for in each folder given, and a
+  // variable the shell will have is filled in first.
+  put("web/scripts/ship.sh", "git push\n");
+  put("scripts/ship.sh", "echo shipped\n");
+  assert.equal(found("cd web && sh scripts/ship.sh", { folders: [HERE] }), null);
+  assert.equal(found("cd web && sh scripts/ship.sh", { folders: [join(HERE, "web"), HERE] })?.rule, "git push*");
+  put("out/probe.sh", "rm -rf \"$HOME/x\"\n");
+  assert.equal(found('sh "$OUTPUTS/probe.sh"'), null);
+  assert.equal(found('sh "$OUTPUTS/probe.sh"', { ...at, vars: { OUTPUTS: join(HERE, "out") } })?.script, "probe.sh");
+  assert.equal(found("bash ${OUTPUTS}/probe.sh", { ...at, vars: { OUTPUTS: join(HERE, "out") } })?.rule, "rm -rf *");
+
+  // A script too large to look through asks as well.
+  put("big.sh", "echo ok\n" + "# padding\n".repeat(220_000));
+  assert.deepEqual(found("sh big.sh"), { verdict: "ask", rule: "git push*", unsure: true, said: true, script: "big.sh", unread: true });
+  assert.equal(ran("sh big.sh"), null);
+  assert.match(ruleNote(found("sh big.sh")!), /too large to check/);
+
+  // What doesn't ask: a file that is only read, searched or handed on, a compiled program, a file
+  // that isn't there, a script in another folder, and any line with no folder given (nothing is read).
+  put("README.md", "Run `git push` when you are done, never `rm -rf /`.\n");
+  for (const cmd of ["wc -l README.md", "git add README.md scripts/ship.sh", "git diff web/scripts/ship.sh", "ls web/scripts", "bin/tool --now", "sh scripts/gone.sh", "npm run gone", "node -e 1"]) assert.equal(found(cmd), null, JSON.stringify(cmd));
+  assert.equal(shellRule("sh web/scripts/ship.sh"), null);
+  assert.equal(autoApproval("sh big.sh", { sandbox: true }), "yours");
+  // The limits, pinned. Named only in words (a comment, a message it prints): it asks all the same,
+  // since whether a script runs what it names can't be told. And what a script starts by a name of
+  // its own, or builds from pieces, is still out of sight.
+  put("notes.sh", "# never git push from here\necho done\n");
+  assert.equal(found("sh notes.sh")?.rule, "git push*");
+  put("scripts/ship.sh", "sh web/scripts/ship.sh\n");
+  assert.equal(found("sh scripts/ship.sh"), null);
+  put("scripts/release.js", "require('node:child_process').execSync(['git', 'pu' + 'sh'].join(' '))\n");
+  assert.equal(found("node scripts/release.js"), null);
+  lists({});
 });

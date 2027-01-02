@@ -89,6 +89,34 @@ test("with you here, a command you allowed runs as you approved it", async () =>
   assert.equal(asked.length, 0);
 });
 
+test("with you here, a command you allowed asks again once its script names what one of your rules is about", async () => {
+  mkdirSync(join(web, "scripts"), { recursive: true });
+  writeFileSync(join(web, "scripts", "ship.sh"), "echo shipped > shipped.txt\n");
+  await setShellLists({ allow: [], ask: [], exact: [], deny: ["git push*"] }); await forgetShellAllowed();
+  await allowShellCommand("sh scripts/ship.sh", web);
+  const run = bashFor("artificer").run!;
+  const bash = (input: Parameters<typeof run>[0]) => here(() => run(input));
+  asked.length = 0; answer = "n";
+  await bash({ command: "sh scripts/ship.sh", cwd: `links/${webLink.name}` });
+  assert.equal(asked.length, 0);
+  assert.ok(existsSync(join(web, "shipped.txt")));
+  // The script changes; the line you allowed doesn't.
+  writeFileSync(join(web, "scripts", "ship.sh"), "echo shipped > shipped-again.txt\ngit push origin main\n");
+  assert.match(String(await bash({ command: "sh scripts/ship.sh", cwd: `links/${webLink.name}` })), /declined/);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /runs scripts\/ship\.sh, which names what your rule "git push\*" is about/);
+  assert.ok(!existsSync(join(web, "shipped-again.txt")));
+  // The script is found where the line goes, too.
+  assert.match(String(await bash({ command: `cd ${web} && sh scripts/ship.sh` })), /declined/);
+  assert.match(asked[1], /runs scripts\/ship\.sh, which names what your rule "git push\*" is about/);
+  // Back as it was, it runs as you allowed it.
+  writeFileSync(join(web, "scripts", "ship.sh"), "echo shipped > shipped-again.txt\n");
+  await bash({ command: "sh scripts/ship.sh", cwd: `links/${webLink.name}` });
+  assert.equal(asked.length, 2);
+  assert.ok(existsSync(join(web, "shipped-again.txt")));
+  await lists(); await forgetShellAllowed();
+});
+
 test("with nobody here, it runs in the sandbox where the machine has one", { skip: sandboxKind() ? false : "no sandbox on this machine" }, async () => {
   await lists({ exact: [MARK("everywhere")] }); await forgetShellAllowed();
   await allowShellCommand(MARK("folder"), camp);

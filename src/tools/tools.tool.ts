@@ -1089,7 +1089,10 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
       await snapshotFolderBeforeShell(outputs, outputsDir(self), called());
       // Your rules first: a denied command never runs; an "ask" one always waits for you. So does one
       // a rule could be about that can't be read in full (rule.unsure): it is never run as if no rule stood.
-      const rule = shellRule(String(command));
+      // (They are tried on the scripts the line names as well, read where the line runs: scripts.)
+      const ranIn = runsIn(String(command), dir, self);
+      const scripts = { folders: [...new Set([ranIn ?? dir, dir, startDir])], vars: { OUTPUTS: outputs, OUTPOST: CAMP_ROOT } };
+      const rule = shellRule(String(command), [], scripts);
       if (rule?.verdict === "deny") return refuse(ctx, `Not run: the user's rules don't allow commands like this ("${rule.rule}"). Don't try to get around it with another command; find another way or say what you needed.`);
       // Simple, read-only commands (ls, git status…) run without asking; see shell.service.ts.
       // Commands the user allowed themselves ("Always allow", their allow list) run as approved.
@@ -1098,7 +1101,6 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
       // read there and a run nobody watches gets its sandbox planned for it. null: it can't be
       // told, so only what you allowed for every folder can cover it, and nothing is kept from its card.
       // A leading "cd <folder>" counts as harmless only as that reading's own "cd".
-      const ranIn = runsIn(String(command), dir, self);
       const kept = ranIn === null ? undefined : approvalFolder(ranIn);
       const cdOk = (to: string) => ranIn !== null && cdTarget(to, dir, self) === ranIn;
       // Nobody may be here: an unattended run, and a call from outside any run, where nothing
@@ -1122,7 +1124,7 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
         return out + (hosts.length ? `\n\n[Ran in the sandbox, where only the user's allowed hosts can be reached. It tried: ${hosts.join(", ")}.]` : "") + (noHosts && NO_NETWORK.test(out) ? offHint() : "") + (envHint(out) || (campMode.unattended ? UNATTENDED_SANDBOX_HINT : SANDBOX_HINT));
       };
       const shortCommand = String(command).split("\n")[0].slice(0, 120);
-      const allowed = approvalOf(String(command), { cdOk, folder: kept, sandbox: hasSandbox() });
+      const allowed = approvalOf(String(command), { cdOk, folder: kept, sandbox: hasSandbox(), scripts });
       const auto = allowed?.by ?? null;
       // A git command you allowed, in a repository whose hooks the crew can write: it isn't run on
       // that say-so with you here (it would run those files as you, outside the sandbox), and
@@ -1178,7 +1180,7 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
       if (sandboxOn() && !unsandboxed && !rule && !leaves) return inSandbox();
       if (campMode.unattended) {
         // One you allowed, on a machine with no sandbox to run it in.
-        if (!hasSandbox() && coveredBy(String(command), { cdOk, folder: kept })?.by === "yours") {
+        if (!hasSandbox() && coveredBy(String(command), { cdOk, folder: kept, scripts })?.by === "yours") {
           emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `⊘ ${shortCommand} (not run: nobody is watching this run, so a command you allowed runs only inside the sandbox, and this machine has none)` });
           return refuse(ctx, `Not run: nobody is watching this run, so a command you allowed runs only inside the sandbox, and this machine has none. ${SANDBOX_NEEDS} Report what you would have run, so the user can run it.`);
         }
@@ -1209,7 +1211,7 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
       const settle = (answer: string) => {
         if (!answer.toLowerCase().startsWith(LIKE)) return answer;
         const pattern = answer.slice(LIKE.length).trim().replace(/\s+/g, " ");
-        const why = rule ? (rule.said ? "this command names what one of your rules is about inside another program's arguments or code" : rule.unsure ? "part of this command isn't known until it runs, so one of your rules may be about it" : "one of your rules says to always ask about this command") : patternProblem(pattern) ?? (patternCovers(pattern, String(command)) ? null : "it doesn't cover the command it was offered for");
+        const why = rule ? (rule.script ? "a script this command runs names what one of your rules is about, or is too large to check" : rule.said ? "this command names what one of your rules is about inside another program's arguments or code" : rule.unsure ? "part of this command isn't known until it runs, so one of your rules may be about it" : "one of your rules says to always ask about this command") : patternProblem(pattern) ?? (patternCovers(pattern, String(command)) ? null : "it doesn't cover the command it was offered for");
         if (!why) return LIKE + pattern;
         emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `Ran it this once. The pattern "${pattern.slice(0, 120)}" wasn't kept: ${why}.` });
         return "y";
