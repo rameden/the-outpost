@@ -32,6 +32,10 @@ export const showCost = flag("camp-show-cost");
 // context is, and your plan's weekly limit. Off until you turn it on.
 export const showMeter = flag("camp-show-meter", false);
 
+// The crew's trading cards (components/TradingCard.tsx): the way to one under a crew member's badges
+// on About. On until you switch them off (Settings → Appearance).
+export const tradingCards = flag("camp-trading-cards");
+
 // A number from min to max, `fallback` until you choose another.
 function level(key: string, min: number, max: number, fallback: number) {
   const get = () => { const kept = storeGet(key); const n = kept ? Number(kept) : NaN; return Number.isInteger(n) && n >= min && n <= max ? n : fallback; };

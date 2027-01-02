@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { api } from "../services/api.service.ts";
-import { decorAmbient, decorBank, decorPiles, garland, showMeter, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, decorBank, decorPiles, garland, showMeter, tradingCards, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { GARLANDS } from "../utils/garlands.ts";
 import { GarlandIcon } from "../components/GarlandIcon.tsx";
 import { PALETTES, choosePack, modeNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, useLook, type Look, type Mode, type PaletteId, type SeasonChoice, type Side } from "../stores/themes.store.ts";
@@ -147,6 +147,7 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
   // does, when the camp's state changes); the colours shown here follow it.
   const [packDialog, setPackDialog] = useState<{ pack: PackLine | null } | null>(null);
   const meterShown = showMeter.use();
+  const cardsOn = tradingCards.use();
   const closePack = useCallback(() => setPackDialog(null), []);
   return (
     <>
@@ -216,6 +217,9 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
       <SettingRow label={`${w("Crew")} ${badges}`} help={`Each ${w("member")} earns ${badges} from finished work, and a ${badgeWords().streak} of ${w("quests")} finished in a row, counted from the ${w("log")} this outpost already keeps: no model is asked, and the ${w("crew")} never see them. On shows them on ${w("crew")} cards and pages, with one quiet line in the conversation when one is earned and a dot on that ring until you've looked. Quiet keeps to the cards and pages. Off shows nothing, and they're still counted, so switching back has the whole history. Kept for this outpost.`}>
         <Segmented label={`Where ${w("crew")} ${badges} show`} value={S.badges?.shown ?? "on"} onChange={(shown) => tryIt(() => api("/api/crew-badges", { shown }), refresh)}
           options={[{ value: "on", label: "On" }, { value: "quiet", label: "Quiet" }, { value: "off", label: "Off" }]} />
+      </SettingRow>
+      <SettingRow label="Trading cards" help={`A side feature, only for looks: Show their card, under a ${w("member")}'s ${badges} on About, opens a card in their colour to flip for their figures or save as a picture. Its foil comes with their ${badges}: a rainbow sheen, then sparkles and a gold edge. Off takes the button away and changes nothing else; there are none where ${w("crew")} ${badges} are off. Remembered in this browser.`}>
+        <Toggle kind="switch" label={cardsOn ? "On" : "Off"} checked={cardsOn} aria-label="Trading cards" onChange={(ev) => tradingCards.set(ev.target.checked)} />
       </SettingRow>
       {sheet === "decor" && (
         <LookSheet title="Decorations" onClose={closeSheet}>

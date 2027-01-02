@@ -1,0 +1,64 @@
+/* ---------- A crew member's trading card (components/TradingCard.tsx) ----------
+   A card of the usual shape, 5 by 7, in their colour: their mark drawn large and off the right edge, how
+   many badges and the level on two chips, and what they're for, their name, their streak and their runs
+   at the foot. It turns over on its upright axis to the back, which has their figures, each badge by name
+   and how they carry themselves.
+   The foil comes with their badges (utils/tradingcard.ts): none at first, then a rainbow sheen that sweeps
+   across, then the sheen with sparkles and a gold edge. The card keeps its own ink and its own night in
+   both themes, and deepens their colour toward the foot so the words there read on every crew colour, light
+   or dark. The picture that Save as a picture makes is drawn to match, by the same numbers.
+   For anyone who has asked their system for less motion the sheen rests where it is, the sparkles stay lit
+   and the card turns over at once. The stylesheet comes with the card, after the page's own. */
+.tcard-stage { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
+.tcard { --tc: var(--c-other); --tc-ink: #fffaf2; --tc-night: #1b1308;
+  width: 280px; height: 392px; perspective: 1200px; cursor: pointer; user-select: none; }
+.tcard-in { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform 600ms var(--ease-out); }
+.tcard.is-flipped .tcard-in { transform: rotateY(180deg); }
+.tcard-face { position: absolute; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: 15px; overflow: hidden;
+  border-radius: 15px; backface-visibility: hidden; -webkit-backface-visibility: hidden; color: var(--tc-ink); box-shadow: var(--shadow-lg); }
+.tcard-front { background: linear-gradient(165deg, color-mix(in srgb, var(--tc) 88%, var(--tc-night)) 0%, color-mix(in srgb, var(--tc) 48%, var(--tc-night)) 62%, color-mix(in srgb, var(--tc) 40%, var(--tc-night)) 100%); }
+.tcard-back { transform: rotateY(180deg); gap: var(--space-3); background: color-mix(in srgb, var(--tc) 26%, #1b1815); color: #efe7da; }
+
+.tcard-mark { position: absolute; right: -36px; top: 44px; width: 232px; height: 232px; fill: none; stroke: var(--tc-ink); stroke-opacity: .9;
+  stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.tcard-emoji { position: absolute; right: 24px; top: 72px; font-size: 128px; line-height: 1; }
+.tcard-foil, .tcard-spark, .tcard-edge { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.tcard-foil { background: linear-gradient(115deg, transparent 22%, #ff8fc466 36%, #ffe08a80 44%, #86e6cc80 52%, #8fb4ff66 60%, transparent 74%);
+  background-size: 260% 260%; background-position: 35% 50%; }
+.tcard-spark { background-image: radial-gradient(1.6px 1.6px at 18% 22%, #fff 99%, transparent), radial-gradient(1.2px 1.2px at 72% 14%, #fff 99%, transparent),
+  radial-gradient(1.8px 1.8px at 58% 41%, #fff 99%, transparent), radial-gradient(1.2px 1.2px at 30% 58%, #fff 99%, transparent),
+  radial-gradient(1.6px 1.6px at 86% 63%, #fff 99%, transparent), radial-gradient(1.2px 1.2px at 12% 84%, #fff 99%, transparent),
+  radial-gradient(1.4px 1.4px at 66% 88%, #fff 99%, transparent); }
+.tcard-edge { padding: 3px; box-sizing: border-box; border-radius: 15px; background: linear-gradient(135deg, #d9a441, #f6e2a0, #d98a5b, #8fcdbd, #b3a0ee, #d9a441);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.tcard--foil1 .tcard-foil { opacity: .75; animation: tcard-sheen 5s linear infinite; }
+.tcard--foil2 .tcard-foil { opacity: 1; animation: tcard-sheen 3s linear infinite; }
+.tcard--foil2 .tcard-spark { opacity: .9; animation: tcard-twinkle 1.6s ease-in-out infinite alternate; }
+.tcard--foil2 .tcard-edge { opacity: 1; }
+@keyframes tcard-sheen { from { background-position: 130% 50%; } to { background-position: -50% 50%; } }
+@keyframes tcard-twinkle { from { opacity: .25; } to { opacity: .9; } }
+
+.tcard-top, .tcard-foot { position: relative; display: flex; }
+.tcard-top { justify-content: space-between; align-items: center; }
+.tcard-chip, .tcard-role, .tcard-line, .tcard-lv, .tcard-stats dt, .tcard-label { font: 500 11px/1.4 var(--font-mono); text-transform: uppercase; }
+.tcard-chip { padding: 3px 9px; border-radius: var(--radius-pill); background: #1b130866; letter-spacing: .06em; }
+.tcard-foot { flex-direction: column; margin-top: auto; }
+.tcard-role { letter-spacing: .08em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tcard-name { font: 700 36px/1.15 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tcard-line { display: flex; justify-content: space-between; margin-top: 10px; padding-top: 8px; border-top: var(--stroke-hair) solid #ffffff55; letter-spacing: .04em; }
+
+.tcard-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.tcard-back .tcard-name { font: var(--text-subhead); }
+.tcard-lv, .tcard-stats dt, .tcard-label { letter-spacing: .08em; color: #d6cbbd; }
+.tcard-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px var(--space-3); margin: 0; }
+.tcard-stats dd { margin: 0; font: var(--text-figure); }
+.tcard-earned { display: flex; flex-direction: column; gap: 2px; padding-top: 10px; border-top: var(--stroke-hair) solid #ffffff33; font: 400 12px/1.4 var(--font-sans); }
+.tcard-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: auto 0 0; font: italic 400 12px/1.4 var(--font-sans); color: #d6cbbd; }
+
+.tcard-note { margin: 0; max-width: 280px; text-align: center; font: var(--text-meta); color: var(--faint); }
+.tcard-note[data-tone="bad"] { color: var(--bad); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tcard-in { transition: none; }
+  .tcard .tcard-foil, .tcard .tcard-spark { animation: none; }
+}

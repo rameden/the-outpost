@@ -41,7 +41,7 @@ export const BUDGET: Record<string, Sizes> = {
 export const LATER: readonly string[] = [
   ...["ActivityPage", "AgentDrawer", "BranchPicker", "CrewDialog", "Decor", "DraftTicketsDialog", "FileViewer", "FilesView", "JiraPage", "LayoutEditor",
     "MemoryHome", "ModelPicker", "NoteEditor", "OutpostTicketDialog", "ProjectDialog", "ProjectPage", "ProjectsOverview", "RatePage",
-    "ShootingStars", "ShortcutSheet", "SlackLinks", "SlackPicker", "SlackPost", "Terminal", "TicketWizard", "TicketsPage", "WeekCalendar"].map((name) => `src/components/${name}.tsx`),
+    "ShootingStars", "ShortcutSheet", "SlackLinks", "SlackPicker", "SlackPost", "Terminal", "TicketWizard", "TicketsPage", "TradingCard", "WeekCalendar"].map((name) => `src/components/${name}.tsx`),
   "src/browser/BrowserPanel.tsx", "src/browser/BrowserWindow.tsx",
   "src/constellation/Constellation.tsx", "src/egg/Barnstorm.tsx", "src/feed/Checks.tsx", "src/feed/PrDialog.tsx", "src/feed/ThreadStatus.tsx", "src/orbit/Orbit.tsx",
   "src/panels/Jobs.tsx", "src/panels/PullRequests.tsx", "src/panels/Usage.tsx",
