@@ -287,6 +287,22 @@ test("review: a path glued to a flag is still a path", () => {
     "git blame -L 1,5 package.json", "git log --since='2 days ago'", "git show HEAD:src/a.ts", "which -a node", "git log -S foo"]) assert.equal(auto(cmd), "builtin", JSON.stringify(cmd));
 });
 
+test("date runs unasked only in the forms that print the time", () => {
+  setApprovalLevel("safe");
+  lists({});
+  // An option that takes a file to read, however it's spelled or placed, and anything else date isn't known to only print with.
+  for (const cmd of ["date -f notes.txt", "date -fnotes.txt", "date --file=notes.txt", "date --file notes.txt", "date --fi=notes.txt", "date --f=notes.txt", "date -uf notes.txt", "date -ufnotes.txt", "date -Rf notes.txt",
+    "date -f -", "date +%F -f notes.txt", "date -f notes.txt +%F", "date -u -f notes.txt", "date -d -f notes.txt", "date -d now -f notes.txt", "date -r package.json -f notes.txt",
+    "date '-f' notes.txt", "date \"--file=notes.txt\"", "TZ=UTC date -f notes.txt", "cd /Users/me/code/app && date -f notes.txt", "date -u && date -f notes.txt", "date -f notes.txt | head -5",
+    "date notes.txt", "date +%F +%T", "date +%F notes.txt", "date -d", "date --date", "date -r", "date -x", "date -Ifoo", "date -If", "date --debug", "date --iso=seconds", "date -j -f %Y 2020", "date -n",
+    // and still: the clock
+    "date -s now", "date -us now", "date --set=now", "date 010100002020", "date -u 010100002020"]) assert.equal(auto(cmd), null, JSON.stringify(cmd));
+  for (const cmd of ["date", "date -u", "date --utc", "date --universal", "date -R", "date -Ru", "date -uR", "date --rfc-email", "date -I", "date -Idate", "date -uI", "date --iso-8601", "date --iso-8601=seconds",
+    "date --rfc-3339=seconds", "date +%s", "date -u +%Y-%m-%dT%H:%M:%SZ", "date '+%Y-%m-%d %H:%M'", "date \"+%F %T\"", "date -u '+%F %T'", "date -d yesterday", "date -d yesterday +%F", "date -dtomorrow", "date -d @0",
+    "date -ud @0 +%F", "date -d '-1 day' +%F", "date --date=tomorrow", "date --date='next friday' +%A", "date -r package.json", "date -r package.json +%s", "date -rpackage.json", "date --reference=package.json",
+    "date -v-1d +%F", "date -v+1m", "date --version", "date --help", "TZ=UTC date +%H:%M", "cd /Users/me/code/app && date '+%F %T'", "date -u && date +%s", "date +%s | tail -1"]) assert.equal(auto(cmd), "builtin", JSON.stringify(cmd));
+});
+
 // ---- The second review of #867 ----
 test("second review: a quoted keyword, an open bracket or a form another shell reads differently hides nothing", () => {
   lists(REVIEW);
@@ -364,7 +380,7 @@ test("second review: a start of a long option counts as the option", () => {
   setApprovalLevel("safe");
   lists({});
   for (const cmd of ["wc --files0=list", "wc --f=list", "wc --files0-fro=list", "date --se=2020-01-01", "date --s=2020-01-01", "git diff --outpu=x", "git log --ext"]) assert.equal(auto(cmd), null, JSON.stringify(cmd));
-  for (const cmd of ["wc --lines package.json", "date --file=notes.txt", "date --utc", "git log --oneline -5", "git diff --stat", "git diff --cached"]) assert.equal(auto(cmd), "builtin", JSON.stringify(cmd));
+  for (const cmd of ["wc --lines package.json", "date --utc", "git log --oneline -5", "git diff --stat", "git diff --cached"]) assert.equal(auto(cmd), "builtin", JSON.stringify(cmd));
   // Older than this change, and left: on a disk that ignores case these are .env and camp/agents.
   for (const cmd of ["wc .ENV", "ls Camp/Agents"]) assert.equal(auto(cmd), "builtin", JSON.stringify(cmd));
 });
