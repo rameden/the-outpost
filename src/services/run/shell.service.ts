@@ -33,16 +33,21 @@
 // program's arguments (ssh host git push), in code handed to an interpreter (python3 -c '…git
 // push…'), in a value put in a variable, in what the line itself pipes into a program that isn't
 // only showing or filtering it (echo 'git push' | at now), or beside a word that isn't known yet
-// (g=push; ssh host git $g). What stays out of sight is a command such code builds from pieces, one
-// that reaches another program whole from a variable (ssh host "$CMD") or from a file piped in,
-// and whatever a script file, a git alias or an npm script runs.
+// (g=push; ssh host git $g). It asks as well when a rule's command is named in a script the line
+// runs, where the caller says which folders the line runs in (the crew's shell tool does): a
+// program given as a path, a file handed to a shell or an interpreter, and the package.json
+// script an "npm run" names are read, and the rules tried on their text (see scriptsOn).
+// What stays out of sight is a command such code builds from pieces, one that reaches another
+// program whole from a variable (ssh host "$CMD") or from a file piped in, and whatever a script
+// goes on to run by a name of its own: another script, a git alias, a make target.
 // The other way round, a command runs without asking only as it is written: an allow rule for
 // "npm test" doesn't cover "sudo npm test", and the built-in read-only list is matched on the
 // reader's words, exactly ("npm --version" is those two words and nothing after).
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { shellSettings, approvalLevel, skillCommands, type ApprovalLevel } from "../outposts/settings.service.js";
 import { currentProjectId, maybeUnattended } from "./context.service.js";
 import { sandboxAvailable } from "./sandbox.service.js";
@@ -295,8 +300,11 @@ function namedIn(run: Ran): string[][] {
 // could be about it. That is never taken for "no rule": it asks, whatever the rule's own verdict.
 // said: the command names what the rule is about inside another program's arguments or code, where
 // it can't be told whether it runs. That asks too.
-export type RuleHit = { verdict: "deny" | "ask"; rule: string; unsure?: true; said?: true };
-export function shellRule(command: string, also: string[] = []): RuleHit | null {
+// script: it is named in a script the line runs (the file as the line names it, or the package.json
+// script), or with unread that script is too large to look through. Either asks.
+// scripts: where the line runs, for reading those. Without it no file is read.
+export type RuleHit = { verdict: "deny" | "ask"; rule: string; unsure?: true; said?: true; script?: string; unread?: true };
+export function shellRule(command: string, also: string[] = [], scripts?: ScriptPlaces): RuleHit | null {
   const s = shellSettings();
   const rules = (["deny", "ask"] as const).flatMap((verdict) => (s[verdict] ?? []).filter((rule) => rule.trim()).map((rule) => ({
     verdict, rule, forms: [...new Set([rule, flagsFirstRule(rule)].filter((f): f is string => !!f).map((f) => f.trim().replace(/\s+/g, " ")))],
@@ -321,17 +329,156 @@ export function shellRule(command: string, also: string[] = []): RuleHit | null 
   for (const { rule, forms } of rules) {
     if (forms.some((form) => { const re = globToRegex(form), texts = textsFor(form); return texts.said.some((t) => re.test(t)) || texts.saidMaybe.some((t) => mayMatch(form, t)); })) return { verdict: "ask", rule, unsure: true, said: true };
   }
+  if (scripts?.folders.length) for (const script of scriptsOn(String(command), scripts)) {
+    if (script.text === null) return { verdict: "ask", rule: rules[0].rule, unsure: true, said: true, script: script.name, unread: true };
+    for (const { rule, forms } of rules) {
+      if (forms.some((form) => textNames(script.text!, form))) return { verdict: "ask", rule, unsure: true, said: true, script: script.name };
+    }
+  }
   return null;
 }
+
+// ---------- The scripts a line runs ----------
+// A rule is about commands, and a line can run one without a word of it: "sh scripts/ship.sh"
+// runs whatever that file says now, which may not be what it said when you allowed the line. So
+// the files a line names as a script are read and the rules tried on their text, the way they
+// are tried on code handed to an interpreter on the line itself: a command named there asks.
+//   - a program given as a path (./scripts/ship.sh, bin/release), unless it is a compiled program
+//   - every argument of a shell or an interpreter that is a file (sh x.sh, node --require ./a.js
+//     b.js, python3 tools/x.py, source env.sh): the script, and what it is told to load first
+//   - the script "npm run <name>" names (npm test, pnpm <name>, yarn <name>, bun run <name>), with
+//     its pre and post, from the nearest package.json
+// folders: where the line's commands may run (where it starts, and where its "cd" goes); a name is
+// looked for in each. vars: variables the shell will have that a path may be written with.
+// A file too large to look through comes back with no text, and asks. What the script goes on to
+// run by a name of its own stays out of sight, as the top of this file says.
+export type ScriptPlaces = { folders: string[]; vars?: Record<string, string> };
+type Script = { name: string; text: string | null };
+const SCRIPT_MAX = 2 * 1024 * 1024;
+const RUNS_A_FILE = /^(sh|bash|zsh|dash|ksh|fish|source|\.|node|nodejs|deno|bun|tsx|ts-node|python[\d.]*|pypy3?|ruby|perl|php)$/;
+const PACKAGE_TOOLS = /^(npm|pnpm|yarn|bun)$/;
+// A compiled program (ELF, Mach-O) is not a script: its text says nothing a rule could be tried on.
+const COMPILED = ["7f454c46", "feedface", "feedfacf", "cefaedfe", "cffaedfe", "cafebabe", "bebafeca"];
+function scriptText(file: string): string | null | undefined {
+  try {
+    const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK); // (a pipe by that name is not waited on)
+    try {
+      const is = fstatSync(fd);
+      if (!is.isFile()) return undefined;
+      const head = Buffer.alloc(4);
+      if (readSync(fd, head, 0, 4, 0) === 4 && COMPILED.includes(head.toString("hex"))) return undefined;
+      if (is.size > SCRIPT_MAX) return null;
+      const text = readFileSync(fd, "utf8");
+      return text.length > SCRIPT_MAX ? null : text;
+    } finally { closeSync(fd); }
+  } catch { return undefined; } // not there, or not to be read: nothing the line could run as a script either
+}
+// The text of a package.json script and its pre and post, from the nearest package.json at or above `dir`.
+function packageScript(dir: string, name: string): string | null | undefined {
+  for (let at = dir, n = 0; n < 64; n++) {
+    const text = scriptText(join(at, "package.json"));
+    if (text === null) return null;
+    if (text !== undefined) {
+      let scripts: unknown;
+      try { scripts = JSON.parse(text)?.scripts; } catch { return undefined; }
+      if (!scripts || typeof scripts !== "object") return undefined;
+      const lines = [`pre${name}`, name, `post${name}`].flatMap((k) => { const v = Object.hasOwn(scripts as object, k) ? (scripts as Record<string, unknown>)[k] : undefined; return typeof v === "string" ? [v] : []; });
+      return lines.length ? lines.join("\n") : undefined;
+    }
+    const up = dirname(at);
+    if (up === at) return undefined;
+    at = up;
+  }
+  return undefined;
+}
+function scriptsOn(command: string, where: ScriptPlaces): Script[] {
+  let line = command;
+  for (const [name, value] of Object.entries(where.vars ?? {})) line = line.replace(new RegExp(`\\$(?:${name}\\b|\\{${name}\\})`, "g"), () => value);
+  const found = new Map<string, Script>();
+  const file = (word: string | undefined) => {
+    if (!word || word === "-" || holed(word)) return;
+    const path = word.replace(/^~(?=\/)/, homedir());
+    for (const dir of where.folders) {
+      const abs = resolve(dir, path);
+      if (found.has(abs)) continue;
+      const text = scriptText(abs);
+      if (text !== undefined) found.set(abs, { name: word.startsWith("/") ? word.slice(word.lastIndexOf("/") + 1) : word, text });
+    }
+  };
+  for (const run of readCommand(line).runs) {
+    if (found.size > 32) break;
+    file(run.path);
+    const [cmd, ...args] = run.words;
+    if (RUNS_A_FILE.test(cmd ?? "")) for (const a of args.slice(0, 32)) { file(a); if (a.startsWith("-") && a.includes("=")) file(a.slice(a.indexOf("=") + 1)); }
+    if (PACKAGE_TOOLS.test(cmd ?? "")) {
+      const name = /^(run|run-script)$/.test(args[0] ?? "") ? args[1] : args[0];
+      if (!name || name.startsWith("-") || holed(name)) continue;
+      // (Also where an option of the tool's names another folder: npm --prefix web run ship.)
+      const dirs = [...where.folders, ...where.folders.flatMap((dir) => run.options.flatMap((o) => o.slice(1).filter((v) => !holed(v)).map((v) => resolve(dir, v))))];
+      for (const dir of dirs) {
+        const key = `${dir}\0${name}`;
+        if (found.has(key)) continue;
+        const text = packageScript(dir, name);
+        if (text !== undefined) found.set(key, { name: `the "${name}" script in package.json`, text });
+      }
+    }
+  }
+  return [...found.values()];
+}
+// Does the text name a command this form of a rule is about? Read as a command named in another
+// program's code is (ruleTexts, said): each run of words, from every word that could be the
+// command's own, as what those words would run. Where a command ends in a file can't be told (the
+// quote that closed it is gone), so for a rule with no * at its end every start of the words counts.
+// A rule that begins with * is about a line's text wherever it stands, and is tried on each line's.
+// Kept by the text and the rule, since one command is asked about several times over.
+const SCAN_MAX = 50_000;
+const scanned = new Map<string, boolean>();
+function textNames(text: string, form: string): boolean {
+  const key = createHash("sha1").update(form).update("\0").update(text).digest("hex");
+  const was = scanned.get(key);
+  if (was !== undefined) return was;
+  if (scanned.size > 256) scanned.clear();
+  const re = globToRegex(form), keep = ruleLetters(form), open = form.endsWith("*");
+  const lead = form.split(" ")[0].split("*")[0].toLowerCase();
+  const meets = (words: string[]): boolean => {
+    for (let n = open ? words.length : 1; n <= words.length; n++) {
+      const start = words.slice(0, n);
+      if (start.length && (re.test(start.join(" ")) || re.test(flagsFirst(start, keep)))) return true;
+    }
+    return false;
+  };
+  let tries = 0;
+  const names = (): boolean => {
+    for (const seq of wordsIn(text)) {
+      if (!lead) { if (re.test(seq.join(" "))) return true; continue; }
+      for (let i = 0; i < seq.length; i++) {
+        const eq = seq[i].lastIndexOf("=");
+        for (const first of eq >= 0 && eq < seq[i].length - 1 ? [seq[i], seq[i].slice(eq + 1)] : [seq[i]]) {
+          if (!first.toLowerCase().includes(lead)) continue;
+          if (++tries > SCAN_MAX) return true; // more than can be looked through: never taken for "not named"
+          for (const run of readWords([first, ...seq.slice(i + 1, i + 12)])) if ([run.words, run.written, ...run.layers].some(meets)) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const named = names();
+  scanned.set(key, named);
+  return named;
+}
 // What a card or a reply says about the rule a command met.
-export const ruleNote = (hit: RuleHit): string => hit.said
+export const ruleNote = (hit: RuleHit): string => hit.script
+  ? (hit.unread ? `This command runs ${hit.script}, which is too large to check against your rules ("${hit.rule}").`
+    : `This command runs ${hit.script}, which names what your rule "${hit.rule}" is about. What a script goes on to run can't be told from the command.`)
+  : hit.said
   ? `This command names what your rule "${hit.rule}" is about inside another program's arguments or code, where it can't be told whether it runs.`
   : hit.unsure
   ? `Part of this command isn't known until it runs, so it can't be checked against your rule "${hit.rule}".`
   : `Your rule "${hit.rule}" says to always ask about this.`;
 
 // The same in a few words, for a sentence that goes on.
-export const ruleWhy = (hit: RuleHit): string => hit.said ? `it names what your rule "${hit.rule}" is about inside another program's arguments or code`
+export const ruleWhy = (hit: RuleHit): string => hit.script ? (hit.unread ? `it runs ${hit.script}, which is too large to check against your rules` : `it runs ${hit.script}, which names what your rule "${hit.rule}" is about`)
+  : hit.said ? `it names what your rule "${hit.rule}" is about inside another program's arguments or code`
   : hit.unsure ? `part of it isn't known until it runs, so your rule "${hit.rule}" may be about it` : `your rule "${hit.rule}" says to ask about this`;
 
 // Flags that send a command somewhere else: another registry (npm view x --registry=https://…
@@ -462,7 +609,7 @@ function pathValueOk(value: string): boolean {
 //   echo <text>            prints its words (the reader has already refused redirects and $( )); no * ? [ or ~
 //   tail / head            with a line or byte count and no file: they read what's piped to them
 //   true
-export type AutoOpts = { cdOk?: (folder: string) => boolean; folder?: string; sandbox?: boolean };
+export type AutoOpts = { cdOk?: (folder: string) => boolean; folder?: string; sandbox?: boolean; scripts?: ScriptPlaces };
 
 // Where a line's commands run, as far as its words say. This is the one reading of it: the
 // approval below goes by it, and so does the folder an approval is looked up and kept for
@@ -665,7 +812,7 @@ function wrappedApproval(command: string, yours: string[], o: AutoOpts): "builti
     run.push(withoutEnv(part.words).join(" ").replace(/\s+/g, " ").trim());
   }
   // Your rules again, on each part as the shell will see it (quotes off, variables in front gone).
-  if (shellRule(command, [...parts.map((p) => p.words.join(" ")), ...run])) return null;
+  if (shellRule(command, [...parts.map((p) => p.words.join(" ")), ...run], o.scripts)) return null;
   if (!run.length) return null; // wrappers go round a command; on their own they ask as they always did
   const verdicts = run.map((cmd) => simpleApproval(cmd, yours));
   if (verdicts.some((v) => v === null)) return null;
@@ -683,6 +830,7 @@ function wrappedApproval(command: string, yours: string[], o: AutoOpts): "builti
 // o.folder: the folder the command is for (approvalFolder in tools.tool.ts). What "Always allow"
 // kept for that folder counts only with it; without it, only the lines that have no folder do.
 // o.sandbox: whether this machine has a sandbox (named only by tests; the machine's own answer otherwise).
+// o.scripts: where the line runs, so your rules are tried on the scripts it names too (scriptsOn).
 export type Approval = { by: "builtin" } | { by: "yours"; scope: "folder" | "everywhere" | "skill" };
 // And for one you allowed, how far that reaches:
 //   "folder"      kept from a card for the folder this command is for
@@ -704,7 +852,7 @@ export function approvalOf(command: string, o: AutoOpts = {}): Approval | null {
 export function coveredBy(command: string, o: AutoOpts = {}): Approval | null {
   const s = shellSettings();
   if (approvalNow() === "ask") return null;
-  if (shellRule(command)) return null; // your deny and ask rules win over every allow
+  if (shellRule(command, [], o.scripts)) return null; // your deny and ask rules win over every allow
   // (Read with care: the file can be edited by hand, and a line that isn't a line allows nothing.)
   const lines = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   const kept = o.folder && s.folders && typeof s.folders === "object" && Object.hasOwn(s.folders, o.folder) ? s.folders[o.folder] : undefined;
