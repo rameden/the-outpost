@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Phone wallpapers (1280×2856, a Pixel Pro screen), drawn from the app's own pictures on the HD view's night sky.
-     ?scene=system|memory|crew|trail picks one, &screen=lock|home the screen it's for, &k=3 three times the size, &ui=1 shows the phone's own things in red. The README beside this says how to render them. -->
+     ?scene=system|memory|crew|trail|chart|rings|beacon|paper|paper-dark|neo-weave picks one, &screen=lock|home the screen it's for, &k=3 three times the size, &ui=1 shows the phone's own things in red. The README beside this says how to render them. -->
 <html><head><meta charset="utf-8"><title>Outpost wallpapers</title>
 <style>html,body{margin:0;background:#04060d;overflow:hidden}canvas{display:block;width:1280px;height:2856px}</style></head><body>
 <canvas id="c"></canvas>
@@ -389,7 +389,33 @@ function paper(D){
  else g.drawImage(MARK_L,FX-100*S,FY-100*S,200*S,200*S);
 }
 
-const SCENES={system,memory,crew,trail,chart,rings,beacon,paper,'paper-dark':()=>paper(true)};
+// ---- neo-weave: the desktop's Neo Weave (scenes.js) drawn for the phone. Cream triple-line arcs weave across flat navy, a tile
+// at a time; the grid is shifted so a tile's corner lands on the screen's focus, where the logo sits in a round navy clearing
+// (on the lock screen a little under the other scenes' focus, in the middle of the band above the clock, and as big as that band
+// lets it be; on the home screen inside the empty icon cell). The crew's dots sit on the thick line where it crosses a tile's
+// edge, only where the phone shows nothing of its own, each as far from the others as it can get. No sky and no glow. ----
+function weave(){
+ const navy='#101b3a',ink='#efe7da',T=128,u=T/80,PI=Math.PI,fx=FX,fy=HOME?FY:FY+18,RC=HOME?150:275;
+ const ox=fx%T-T,oy=fy%T-T,cols=Math.ceil((W-ox)/T),rows=Math.ceil((H-oy)/T),turn=[];
+ reseed(91);for(let n=0;n<rows*cols;n++)turn.push(R()<.5);
+ g.setTransform(K,0,0,K,0,0);g.fillStyle=navy;g.fillRect(0,0,W,H);g.lineCap='butt';g.strokeStyle=ink;
+ // a tile joins its top to its left and its bottom to its right, or the other way round: two quarter turns, three lines each
+ for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){const x=ox+i*T,y=oy+j*T;
+  for(const [cx,cy,a] of turn[j*cols+i]?[[x,y,0],[x+T,y+T,PI]]:[[x+T,y,PI/2],[x,y+T,PI*1.5]])
+   for(const [r,lw] of [[26,2.4],[40,9],[54,2.4]]){g.beginPath();g.arc(cx,cy,r*u,a,a+PI/2);g.lineWidth=lw*u;g.stroke();}}
+ const open=(x,y)=>free(x,y,44)&&x>100&&x<W-100&&y>100&&y<H-100&&Math.hypot(x-fx,y-fy)>RC+110,spots=[],dots=[];
+ for(let j=0;j<=rows;j++)for(let i=0;i<cols;i++)for(const p of [[ox+i*T+T/2,oy+j*T],[ox+i*T,oy+j*T+T/2]])if(open(...p))spots.push(p);
+ if(spots.length)dots.push(spots[Math.floor(R()*spots.length)]);
+ while(dots.length&&dots.length<9){let best=null,bd=-1;
+  for(const s of spots){const d=Math.min(...dots.map(q=>Math.hypot(s[0]-q[0],s[1]-q[1])))*(.55+.45*R());if(d>bd){bd=d;best=s;}}
+  if(bd<T*1.5)break;dots.push(best);}
+ const ORDER=['quartermaster','scout','scribe','artificer','warden','other'];
+ dots.forEach(([x,y],k)=>{g.fillStyle=navy;disc(x,y,17*u);g.fillStyle=`rgb(${CREW[ORDER[k%6]]})`;disc(x,y,11*u);});
+ g.fillStyle=ink;disc(fx,fy,RC);g.fillStyle=navy;disc(fx,fy,RC-9*u);
+ const d=RC*236/172;g.drawImage(MARK,fx-d/2,fy-d/2,d,d);
+}
+
+const SCENES={system,memory,crew,trail,chart,rings,beacon,paper,'paper-dark':()=>paper(true),'neo-weave':weave};
 if(SCENE.startsWith('paper'))document.documentElement.style.background=document.body.style.background=SCENE==='paper'?'#f5efe4':'#13110f';
 let loaded=0;MARK.onload=MARK_L.onload=()=>{if(++loaded<2)return;SCENES[SCENE]();overlay();document.title='done';};
 MARK.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(MARK_SVG);

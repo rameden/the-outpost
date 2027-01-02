@@ -21,8 +21,10 @@ And four for The Outpost itself rather than one camp (`outpost-*`, at 1280×2856
 - `outpost-beacon` — a lookout on a ridge at night, lit, the logo as the moon and other outposts' lights on the far ranges.
 - `outpost-paper` — the one light wallpaper: a paper map, a dashed route, an outpost drawn as a little logo at each stop.
 - `outpost-paper-dark` — the same map in the app's dark theme: dark ground, cream lines, an amber summit and route.
+- `outpost-neo-weave` — the desktop's Neo Weave for the phone: cream triple-line arcs weaving across flat navy, the logo in a
+  round navy clearing at the screen's focus, and the crew's dots on the lines only where the phone shows nothing of its own.
 
-`wallpapers.html` draws them all: `?scene=system|memory|crew|trail|chart|rings|beacon|paper|paper-dark`, `&screen=lock|home`, `&k=3` for three times the size,
+`wallpapers.html` draws them all: `?scene=system|memory|crew|trail|chart|rings|beacon|paper|paper-dark|neo-weave`, `&screen=lock|home`, `&k=3` for three times the size,
 and `&ui=1` to show the phone's clock, icons, widgets and bars in red, to check nothing lands under them. Those zones are in
 `SCREENS` at the top of the scene code; change them if the home screen layout changes. To render one:
 
