@@ -530,6 +530,24 @@ function npmReads(sub: string, args: string[]): boolean {
   }
   return true;
 }
+// date with nothing but what says which time to print and how: the flags named here, a value for
+// the two that take one (-d a date in words, -r a file whose time it prints) and one +format. Any
+// other word asks: an option that reads a file or sets the clock, a start of a long option, a
+// second operand. This is asked of the reader's words (readsAsBuiltin), where a quoted format or
+// date is one word.
+const DATE_FLAG = /^(-[uR]+|-[uR]*I(date|hours|minutes|seconds|ns)?|--utc|--universal|--rfc-email|--rfc-2822|--iso-8601(=(date|hours|minutes|seconds|ns))?|--rfc-3339=(date|seconds|ns)|-v[+-]?\d+[ymwdHMS]|--help|--version)$/;
+function datePrints(args: string[]): boolean {
+  let format = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (DATE_FLAG.test(a)) continue;
+    if (/^(-[uR]*[dr]|--date|--reference)$/.test(a)) { if (++i >= args.length) return false; continue; } // its value is the next word, whatever that is
+    if (/^(-[uR]*[dr].|--(date|reference)=.)/.test(a)) continue; // its value is in the word
+    if (a.startsWith("+") && !format) { format = true; continue; }
+    return false;
+  }
+  return true;
+}
 // Is this command, as its words, on the built-in read-only list? A command that prints a version
 // is the whole of it: the tool and the one flag ("npm --version false run x" runs x).
 const PRINTS_VERSION = new Set(DEFAULT_ALLOW.filter((e) => / (--version|-v)$/.test(e)));
@@ -550,7 +568,7 @@ function readsAsBuiltin(command: string): boolean {
   return reading.runs.every((run) => {
     if (run.unknown || run.inner || run.calls || run.through.length || run.path || run.options.length || run.appends || run.fed) return false;
     if (WRAPPER_NAMES.has(run.written[0])) return true;
-    return run.assigns.every((a) => HARMLESS_ENV.test(a)) && !run.written.some(holed) && builtinWords(run.written);
+    return run.assigns.every((a) => HARMLESS_ENV.test(a)) && !run.written.some(holed) && builtinWords(run.written) && (run.written[0] !== "date" || datePrints(run.written.slice(1)));
   });
 }
 
