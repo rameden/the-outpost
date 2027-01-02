@@ -71,6 +71,25 @@ test("a plan of one step goes ahead without asking, and the feed says what start
   assert.equal(oneStep("1. One\n2. Two"), false);
 });
 
+test("a step with numbered steps of its own under it, or a numbered list beside it, isn't a plan of one step: it waits for your yes", async () => {
+  for (const plan of ["1. Scout researches\n   1. Read the docs\n   2. Delete the old notes", "1. Scout researches\n\nOpen questions:\n1. Which docs?\n2. How far back?"]) {
+    asks = []; events.length = 0; api.seen.length = 0;
+    script = (b) => {
+      const who = whoAsks(b), res = lastToolResults(b);
+      if (who === "Scout") return { text: "REPORT: found it." };
+      if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan } }] };
+      if (res.includes("approved the plan")) return { tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "go", step: 1 } }] };
+      return { text: "Done." };
+    };
+    const r = await runExpedition("Research something");
+    assert.equal(r.status, "done", plan);
+    assert.deepEqual(asks.map((a) => a.kind), ["plan"], plan);
+    assert.equal(asks[0].body, plan, "the card has the plan as it was written");
+    assert.ok(!events.some((e) => e.type === "notice" && /started without asking/.test(e.text)), plan);
+    assert.equal(api.seen.filter((s) => s.who === "Scout").length, 1, "the Scout went once, after the yes");
+  }
+});
+
 test("a small change that is the whole job goes straight out with no plan, and anything more still needs one", async () => {
   const results: string[] = [];
   script = (b) => {

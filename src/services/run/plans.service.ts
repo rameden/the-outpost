@@ -39,9 +39,12 @@ export const widenNote = (chain: number[], steps: number) =>
 export const AFTER_NOTE = " Dispatch every step you can brief now, in this one turn, the steps marked (after …) too: such a step waits and starts by itself the moment those steps are back done, " +
   "with their reports added to its brief, so nothing waits for you. (Only a step whose earlier steps weren't sent at all, or came back unfinished, is refused.)";
 
-// A plan that is a single step: one numbered line, or (unnumbered) one line of text.
+// A plan that is a single step: one numbered line, or (unnumbered) one line of text. One numbered line
+// in all of it: a step with numbered steps of its own under it, or a second numbered list beside the
+// step (picks, open questions), is more than one thing to weigh, so it isn't one, whatever the steps come to.
+const NUMBERED = /^\s*\d{1,2}[.)]\s+\S/gm;
 export const oneStep = (plan: string, steps: PlanStepLine[] = planSteps(plan)) =>
-  steps.length === 1 || (!steps.length && plan.split("\n").filter((l) => l.trim()).length === 1);
+  (steps.length === 1 && (String(plan).match(NUMBERED) ?? []).length === 1) || (!steps.length && plan.split("\n").filter((l) => l.trim()).length === 1);
 
 // A small change one {member} makes alone goes straight out, with no plan drawn up for it: the
 // dispatch stands as a plan of one step, so a stop, a resume or a restart knows what went out, as
@@ -69,26 +72,32 @@ const AFTER_FIRST = new RegExp(`^${AFTER.source}\\s*[:,–-]?\\s*`, "i"), AFTER_
 // A plan can hold more than one numbered list (the picks it asks the user to weigh, then the steps):
 // a line numbered 1 after a list that already has a 1 starts another. The steps are the list under a
 // line that begins "Steps" (the last such, if there are several), and failing that the first list.
+// A numbered line set further in than the list it's under is a step of the step above it, not of the
+// plan: it's kept in that step's words, number and all, and starts no list. (Until a line of another
+// kind, a heading say, comes between: what's numbered under that is a list of its own, however it's set in.)
 const STEPS_HEAD = /^[\s#*_>-]*steps?\b/i;
+const inset = (line: string) => (line.match(/^\s*/)?.[0] ?? "").replace(/\t/g, "    ").length;
 export function planSteps(plan: string): PlanStepLine[] {
   type Line = { n: number; text: string; after: number[] };
   const lists: { head: string; steps: Line[] }[] = [];
   let steps: Line[] = [];
   let open = false, head = "";
+  let depth = 0, under = false; // how far in the list being read is set, and whether nothing but its own lines has come since its last step
   for (const raw of String(plan).split("\n")) {
     const m = raw.match(/^\s*(\d{1,2})[.)]\s+(.+)$/);
-    if (m) {
+    if (m && under && steps.length && inset(raw) > depth) steps[steps.length - 1].text += " " + raw.trim();
+    else if (m) {
       const line = m[2].trim(), marked = line.match(AFTER_FIRST) ?? line.match(AFTER_LAST);
       // (A line that is nothing but its marker keeps it as its text: there'd be nothing left to show.)
       const text = marked ? line.replace(marked[0], "").trim() : line;
       const n = Number(m[1]);
-      if (!steps.length || (n === 1 && steps.some((s) => s.n === 1))) lists.push({ head, steps: (steps = []) });
+      if (!steps.length || (n === 1 && steps.some((s) => s.n === 1))) { lists.push({ head, steps: (steps = []) }); depth = inset(raw); }
       steps.push({ n, text: text || line, after: marked && text ? (marked[1].match(/\d+/g) ?? []).map(Number) : [] });
-      open = true;
+      open = under = true;
     }
     else if (!raw.trim()) open = false;
     else if (open && steps.length) steps[steps.length - 1].text += " " + raw.trim();
-    else head = raw;
+    else { head = raw; under = false; }
   }
   steps = (lists.filter((l) => STEPS_HEAD.test(l.head)).pop() ?? lists[0])?.steps ?? [];
   const seen = new Set<number>();
